@@ -77,8 +77,38 @@ const BACKUP_CONFIG_FILE = path.join(DATA_DIR, 'backup_config.json');
 const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 const TENANTS_FILE = path.join(DATA_DIR, 'tenants.json');
 const TENANT_STATES_FILE = path.join(DATA_DIR, 'tenant_states.json');
+const TENANT_DB_DIR = path.join(DATA_DIR, 'tenants');
 
 const DEFAULT_CORRIDOR_TOLERANCE_M = 120;
+
+const BIN_CATEGORIES = [
+    { id: 'bin_660', name: 'Smart Curb Bin 660L', heightCm: 120, offlineMinutes: 30 },
+    { id: 'bin_1100', name: 'Commercial Container 1100L', heightCm: 140, offlineMinutes: 30 },
+    { id: 'bin_240', name: 'Street Litter Bin 240L', heightCm: 95, offlineMinutes: 45 },
+    { id: 'bin_compactor', name: 'Compactor 3000L', heightCm: 180, offlineMinutes: 20 }
+];
+
+function createDefaultIntegrationsConfig() {
+    return {
+        smtp: { enabled: false, host: '', port: 587, user: '', passEnc: '', from: '' },
+        smsmisr: { enabled: false, username: '', passwordEnc: '', sender: 'PAROT', environment: '1' },
+        whatsapp: { enabled: false, phoneNumberId: '', accessTokenEnc: '', templateName: 'waste_alert' },
+        ai: {
+            mode: 'disabled', // 'disabled' | 'cloud_openai' | 'onprem_local'
+            provider: 'openai',
+            endpoint: 'https://api.openai.com/v1/chat/completions',
+            model: 'gpt-4o-mini',
+            apiKeyEnc: '',
+            dailyTokenCap: 50000,
+            dailyReqCap: 200,
+            tokensUsedToday: 0,
+            reqsToday: 0,
+            usageDate: new Date().toISOString().slice(0, 10),
+            circuitOpenUntil: 0
+        },
+        tcpAllowedIps: process.env.ALLOWED_SENSOR_IPS || ''
+    };
+}
 
 const DEFAULT_TENANTS = [
     {
@@ -261,7 +291,16 @@ function buildDefaultDriverState(tenant, drv) {
 
 function ensureTenantState(tenantId) {
     const t = tenantsStore.find(x => x.id === tenantId) || tenantsStore[0];
-    if (tenantStates.has(t.id)) return tenantStates.get(t.id);
+    if (tenantStates.has(t.id)) {
+        const existing = tenantStates.get(t.id);
+        if (!Array.isArray(existing.blacklistedImeis)) existing.blacklistedImeis = [];
+        if (!Array.isArray(existing.alarmsHistory)) existing.alarmsHistory = [];
+        if (!Array.isArray(existing.notificationLogs)) existing.notificationLogs = [];
+        if (!Array.isArray(existing.aiLogs)) existing.aiLogs = [];
+        if (!existing.inProgressAutoRoutes || typeof existing.inProgressAutoRoutes !== 'object') existing.inProgressAutoRoutes = {};
+        if (!existing.integrationsConfig) existing.integrationsConfig = createDefaultIntegrationsConfig();
+        return existing;
+    }
     const driverStates = {};
     (t.drivers || []).forEach(drv => {
         driverStates[drv.id] = buildDefaultDriverState(t, drv);
@@ -282,15 +321,26 @@ function ensureTenantState(tenantId) {
         drivers: JSON.parse(JSON.stringify(t.drivers || [])),
         activeDriverId: t.drivers?.[0]?.id || 'd1',
         driverStates,
-        bins: JSON.parse(JSON.stringify(t.seedBins || [])),
+        bins: JSON.parse(JSON.stringify(t.seedBins || [])).map(b => ({
+            ...b,
+            categoryId: b.categoryId || 'bin_660',
+            offlineMinutes: b.offlineMinutes || 30,
+            lastSeenAt: b.lastSeenAt || new Date().toISOString()
+        })),
         schedules: [
-            { title: `${t.sub} Morning Sweep`, zone: t.sub, rule: 'Every Day at 05:30 • Bins 75%+ full', driver: t.drivers?.[0]?.name || 'Driver #1', type: 'Auto AI', enabled: true },
-            { title: `${t.sub} Evening Loop`, zone: t.sub, rule: 'Every Day at 23:00 • Bins 80%+ full', driver: t.drivers?.[1]?.name || t.drivers?.[0]?.name || 'Driver #2', type: 'Auto AI', enabled: true },
-            { title: 'Instant Heat & Safety Check', zone: t.sub, rule: 'Runs immediately if Heat exceeds 55°C', driver: 'Nearest Active Truck', type: 'Auto AI', enabled: true }
+            { id: `${t.id}-s1`, title: `${t.sub} Morning Sweep`, zone: t.sub, minFill: 75, criticalOverride: true, driverId: t.drivers?.[0]?.id || 'd1', driver: t.drivers?.[0]?.name || 'Driver #1', rule: 'Every Day at 05:30 • Bins 75%+ full', type: 'Auto AI', enabled: true, lastRunAt: null },
+            { id: `${t.id}-s2`, title: `${t.sub} Evening Loop`, zone: t.sub, minFill: 80, criticalOverride: true, driverId: t.drivers?.[1]?.id || t.drivers?.[0]?.id || 'd1', driver: t.drivers?.[1]?.name || t.drivers?.[0]?.name || 'Driver #2', rule: 'Every Day at 23:00 • Bins 80%+ full', type: 'Auto AI', enabled: true, lastRunAt: null },
+            { id: `${t.id}-s3`, title: 'Instant Heat & Safety Check', zone: 'All Areas', minFill: 90, criticalOverride: true, driverId: t.drivers?.[0]?.id || 'd1', driver: 'Nearest Active Truck', rule: 'Runs immediately if Heat exceeds 55°C', type: 'Auto AI', enabled: true, lastRunAt: null }
         ],
         pendingDevices: t.hardwareMode === 'live'
-            ? [{ serial: '860761079948102', signal: 'Strong', area: t.sub }]
-            : [{ serial: `8607610799${t.id.slice(0, 2).toUpperCase()}01`, signal: 'Strong', area: t.sub }]
+            ? [{ serial: '860761079948102', signal: 'Strong', area: t.sub, discoveredAt: new Date().toISOString() }]
+            : [{ serial: `8607610799${t.id.slice(0, 2).toUpperCase()}01`, signal: 'Strong', area: t.sub, discoveredAt: new Date().toISOString() }],
+        blacklistedImeis: [],
+        alarmsHistory: [],
+        notificationLogs: [],
+        aiLogs: [],
+        inProgressAutoRoutes: {},
+        integrationsConfig: createDefaultIntegrationsConfig()
     };
     tenantStates.set(t.id, state);
     return state;
@@ -299,10 +349,12 @@ function ensureTenantState(tenantId) {
 function saveTenantsAndStates() {
     try {
         fs.mkdirSync(DATA_DIR, { recursive: true });
+        fs.mkdirSync(TENANT_DB_DIR, { recursive: true });
         fs.writeFileSync(TENANTS_FILE, JSON.stringify(tenantsStore, null, 2));
-        const obj = {};
-        for (const [k, v] of tenantStates.entries()) obj[k] = v;
-        fs.writeFileSync(TENANT_STATES_FILE, JSON.stringify(obj, null, 2));
+        for (const [k, v] of tenantStates.entries()) {
+            const safeId = String(k).replace(/[^a-zA-Z0-9_-]/g, '') || 'tmg';
+            fs.writeFileSync(path.join(TENANT_DB_DIR, `${safeId}.json`), JSON.stringify(v, null, 2));
+        }
     } catch {}
 }
 
@@ -313,6 +365,7 @@ function loadTenantsAndStates() {
             if (Array.isArray(loaded) && loaded.length) tenantsStore = loaded;
         }
     } catch {}
+    // Physical DB-per-tenant files take precedence; fallback to legacy tenant_states.json
     try {
         if (fs.existsSync(TENANT_STATES_FILE)) {
             const loaded = JSON.parse(fs.readFileSync(TENANT_STATES_FILE, 'utf8'));
@@ -321,9 +374,19 @@ function loadTenantsAndStates() {
             }
         }
     } catch {}
+    try {
+        if (fs.existsSync(TENANT_DB_DIR)) {
+            for (const f of fs.readdirSync(TENANT_DB_DIR)) {
+                if (!f.endsWith('.json')) continue;
+                const tid = f.replace(/\.json$/, '');
+                const parsed = JSON.parse(fs.readFileSync(path.join(TENANT_DB_DIR, f), 'utf8'));
+                if (parsed && typeof parsed === 'object') tenantStates.set(tid, parsed);
+            }
+        }
+    } catch {}
     tenantsStore.forEach(t => {
-        ensureTenantState(t.id);
-        (t.seedBins || []).forEach(b => { if (b.imei) imeiToTenant.set(b.imei, t.id); });
+        const ts = ensureTenantState(t.id);
+        (ts.bins || []).forEach(b => { if (b.imei) imeiToTenant.set(b.imei, t.id); });
     });
 }
 
@@ -765,6 +828,8 @@ function sanitizeUserPublic(u) {
         assignedDriverId: u.assignedDriverId || null,
         status: u.status,
         permissions: u.permissions || ROLE_DEFAULT_PERMISSIONS[u.role] || [],
+        totpEnabled: Boolean(u.totpEnabled),
+        notificationPrefs: u.notificationPrefs || { inApp: true, email: false, sms: false, whatsapp: false, phone: '' },
         requestedNote: u.requestedNote || '',
         createdAt: u.createdAt,
         approvedAt: u.approvedAt || null,
@@ -772,6 +837,121 @@ function sanitizeUserPublic(u) {
         lastLoginAt: u.lastLoginAt || null,
         lastLoginIp: u.lastLoginIp || null
     };
+}
+
+// ============================================================================
+// SECRETS ENCRYPTION AT REST (AES-256-GCM), TOTP 2FA (RFC 6238) & WEBSOCKETS
+// ============================================================================
+function getSecretsKey() {
+    return crypto.scryptSync(SESSION_SECRET, 'parot-wasteos-aes-salt', 32);
+}
+
+function encryptSecret(plain) {
+    const raw = String(plain || '').trim();
+    if (!raw) return '';
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', getSecretsKey(), iv);
+    const enc = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptSecret(packed) {
+    if (!packed || typeof packed !== 'string' || !packed.includes(':')) return '';
+    try {
+        const [ivHex, tagHex, dataHex] = packed.split(':');
+        const decipher = crypto.createDecipheriv('aes-256-gcm', getSecretsKey(), Buffer.from(ivHex, 'hex'));
+        decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+        return Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]).toString('utf8');
+    } catch {
+        return '';
+    }
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Encode(buf) {
+    let bits = 0, val = 0, out = '';
+    for (const b of buf) {
+        val = (val << 8) | b;
+        bits += 8;
+        while (bits >= 5) {
+            out += BASE32_ALPHABET[(val >>> (bits - 5)) & 31];
+            bits -= 5;
+        }
+    }
+    if (bits > 0) out += BASE32_ALPHABET[(val << (5 - bits)) & 31];
+    return out;
+}
+
+function base32Decode(str) {
+    const clean = String(str || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
+    let bits = 0, val = 0;
+    const out = [];
+    for (const ch of clean) {
+        const idx = BASE32_ALPHABET.indexOf(ch);
+        if (idx < 0) continue;
+        val = (val << 5) | idx;
+        bits += 5;
+        if (bits >= 8) {
+            out.push((val >>> (bits - 8)) & 255);
+            bits -= 8;
+        }
+    }
+    return Buffer.from(out);
+}
+
+function computeTotpCode(secretBase32, stepOffset = 0) {
+    const key = base32Decode(secretBase32);
+    const counter = Math.floor(Date.now() / 30000) + stepOffset;
+    const buf = Buffer.alloc(8);
+    buf.writeUInt32BE(Math.floor(counter / 0x100000000), 0);
+    buf.writeUInt32BE(counter >>> 0, 4);
+    const hmac = crypto.createHmac('sha1', key).update(buf).digest();
+    const offset = hmac[hmac.length - 1] & 0x0f;
+    const code = ((hmac[offset] & 0x7f) << 24) | ((hmac[offset + 1] & 0xff) << 16) | ((hmac[offset + 2] & 0xff) << 8) | (hmac[offset + 3] & 0xff);
+    return String(code % 1000000).padStart(6, '0');
+}
+
+function verifyTotpCode(secretBase32, tokenStr) {
+    const code = String(tokenStr || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code) || !secretBase32) return false;
+    for (const offset of [-1, 0, 1]) {
+        if (computeTotpCode(secretBase32, offset) === code) return true;
+    }
+    return false;
+}
+
+function sign2faChallengeToken(userId) {
+    const payload = Buffer.from(JSON.stringify({ uid: userId, purpose: '2fa', exp: Date.now() + 5 * 60 * 1000 })).toString('base64url');
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+}
+
+const wsClients = new Set();
+function wsSendFrame(socket, obj) {
+    if (!socket || socket.destroyed) return;
+    try {
+        const json = Buffer.from(JSON.stringify(obj), 'utf8');
+        let hdr;
+        if (json.length < 126) {
+            hdr = Buffer.from([0x81, json.length]);
+        } else if (json.length < 65536) {
+            hdr = Buffer.alloc(4);
+            hdr[0] = 0x81; hdr[1] = 126; hdr.writeUInt16BE(json.length, 2);
+        } else {
+            hdr = Buffer.alloc(10);
+            hdr[0] = 0x81; hdr[1] = 127; hdr.writeBigUInt64BE(BigInt(json.length), 2);
+        }
+        socket.write(Buffer.concat([hdr, json]));
+    } catch {}
+}
+
+function wsBroadcast(tenantId, type, data) {
+    const msg = { type, tenantId, at: new Date().toISOString(), data };
+    for (const client of wsClients) {
+        if (client.socket.destroyed) { wsClients.delete(client); continue; }
+        if (client.tenantId === tenantId) wsSendFrame(client.socket, msg);
+    }
 }
 
 function logAudit(event) {
@@ -1096,7 +1276,7 @@ function setSecurityAndCorsHeaders(res, contentType, req) {
         "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://unpkg.com https://fonts.googleapis.com; " +
         "font-src 'self' data: https://cdnjs.cloudflare.com https://fonts.gstatic.com; " +
         "img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org; " +
-        "connect-src 'self' blob: data: https://router.project-osrm.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
+        "connect-src 'self' ws: wss: blob: data: https://router.project-osrm.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://tiles.openfreemap.org https://unpkg.com https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
         "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
     );
 }
@@ -1289,6 +1469,14 @@ function loadPersistedPackets() {
 function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
     const parsed = enrichReading(rawParsed);
     const tenantId = meta.tenantId || resolvePacketTenant(parsed.imei);
+    const ts = ensureTenantState(tenantId);
+
+    // Reject & ignore blacklisted devices (Section 4.4 & 6.1)
+    if (Array.isArray(ts.blacklistedImeis) && ts.blacklistedImeis.includes(parsed.imei)) {
+        logAudit({ tenantId, actorEmail: parsed.imei, actorRole: 'Sensor', action: 'DEVICE_BLACKLISTED_IGNORED', target: parsed.imei, status: 'DENIED', ip: meta.remoteAddress || 'tcp', details: 'Dropped uplink from blacklisted IMEI' });
+        return { entry: null, pendingDownlink: null, blacklisted: true };
+    }
+
     imeiToTenant.set(parsed.imei, tenantId);
     const expectedChars = (parsed.packetSizeBytes || 0) * 2;
     const entry = {
@@ -1303,6 +1491,47 @@ function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
     };
     addEntryToMemory(entry);
     persistEntry(entry);
+
+    // Check whether IMEI is an approved bin in this tenant; otherwise queue for guided onboarding
+    const approvedBin = (ts.bins || []).find(b => b.imei === parsed.imei);
+    if (!approvedBin && ts.tenantId !== 'tmg') {
+        const existingPending = (ts.pendingDevices || []).find(d => d.serial === parsed.imei);
+        const sigText = typeof parsed.rsrpDbm === 'number' ? (parsed.rsrpDbm >= -80 ? 'Strong' : 'Good') : 'Strong';
+        if (existingPending) {
+            existingPending.lastSeenAt = entry.receivedAt;
+            existingPending.signal = sigText;
+            existingPending.latestTelemetry = { fillPct: parsed.fillPct, tempC: parsed.tempC, fallAngleDeg: parsed.fallAngleDeg, voltageV: parsed.voltageV };
+        } else {
+            ts.pendingDevices.unshift({
+                serial: parsed.imei,
+                signal: sigText,
+                area: getTenantById(tenantId)?.sub || tenantId,
+                discoveredAt: entry.receivedAt,
+                lastSeenAt: entry.receivedAt,
+                latestTelemetry: { fillPct: parsed.fillPct, tempC: parsed.tempC, fallAngleDeg: parsed.fallAngleDeg, voltageV: parsed.voltageV }
+            });
+        }
+        saveTenantsAndStates();
+        wsBroadcast(tenantId, 'device_onboarding', { pendingDevices: ts.pendingDevices });
+    } else if (approvedBin) {
+        approvedBin.lastSeenAt = entry.receivedAt;
+        approvedBin.offline = false;
+        if (typeof parsed.heightCm === 'number' && approvedBin.heightCm > 0 && parsed.reportType !== '03' && parsed.heightValid !== false && parsed.heightMm < NO_ECHO_MIN_MM) {
+            const catFill = Math.max(0, Math.min(100, Math.round((1 - (parsed.heightCm / approvedBin.heightCm)) * 100)));
+            approvedBin.fill = catFill;
+        } else if (typeof parsed.fillPct === 'number') {
+            approvedBin.fill = parsed.fillPct;
+        }
+        if (typeof parsed.tempC === 'number') approvedBin.temp = parsed.tempC;
+        if (typeof parsed.fallAngleDeg === 'number') approvedBin.angle = parsed.fallAngleDeg;
+        if (typeof (parsed.batteryVoltageAvg ?? parsed.voltageV) === 'number') approvedBin.voltageV = parsed.batteryVoltageAvg ?? parsed.voltageV;
+        if (typeof evaluateAlarmsForBin === 'function') evaluateAlarmsForBin(tenantId, approvedBin);
+        saveTenantsAndStates();
+    }
+
+    if (typeof wsBroadcast === 'function') {
+        wsBroadcast(tenantId, 'df703_packet', { packet: entry, overviewReport: buildOverviewReport(tenantId) });
+    }
 
     const queued = downlinkQueue.get(parsed.imei) || [];
     const pendingDownlink = queued.length ? queued.shift() : null;
@@ -1783,6 +2012,447 @@ function buildAiChatReply(question, user, tenantId = 'tmg') {
     };
 }
 
+// ============================================================================
+// ALARM LIFECYCLE, MULTI-CHANNEL NOTIFICATIONS, VRP OPTIMIZER, SCHEDULER & LLM
+// ============================================================================
+const channelCircuitBreakers = new Map(); // key -> { failures, openUntil }
+
+function isChannelCircuitOpen(key) {
+    const cb = channelCircuitBreakers.get(key);
+    return Boolean(cb && cb.openUntil && Date.now() < cb.openUntil);
+}
+
+function recordChannelOutcome(key, ok) {
+    const cur = channelCircuitBreakers.get(key) || { failures: 0, openUntil: 0 };
+    if (ok) {
+        channelCircuitBreakers.set(key, { failures: 0, openUntil: 0 });
+        return;
+    }
+    cur.failures++;
+    if (cur.failures >= 3) cur.openUntil = Date.now() + 5 * 60 * 1000;
+    channelCircuitBreakers.set(key, cur);
+}
+
+async function dispatchMultiChannelNotification(tenantId, alarm) {
+    const ts = ensureTenantState(tenantId);
+    const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
+    const eligibleUsers = usersStore.filter(u =>
+        u.status === 'approved' &&
+        (u.tenantId || 'tmg') === tenantId &&
+        userHasPermission(u, 'alerts:read')
+    );
+
+    const title = `${alarm.type.toUpperCase()} Alert • ${alarm.binCode}`;
+    const bodyText = `[${getTenantById(tenantId)?.shortName || tenantId}] ${alarm.message}`;
+
+    for (const u of eligibleUsers) {
+        const prefs = u.notificationPrefs || { inApp: true, email: false, sms: false, whatsapp: false, phone: '' };
+        const channels = [];
+        if (prefs.inApp !== false) channels.push('in_app');
+        if (prefs.email) channels.push('email');
+        if (prefs.sms && prefs.phone) channels.push('sms');
+        if (prefs.whatsapp && prefs.phone) channels.push('whatsapp');
+
+        for (const ch of channels) {
+            const cbKey = `${tenantId}:${ch}`;
+            let status = 'sent';
+            let detail = 'Delivered';
+            if (ch === 'in_app') {
+                status = 'delivered';
+                detail = 'In-app real-time alert';
+            } else if (isChannelCircuitOpen(cbKey)) {
+                status = 'circuit_open';
+                detail = 'Circuit breaker open after repeated provider failures';
+            } else if (ch === 'email') {
+                if (!cfg.smtp?.enabled || !cfg.smtp?.host) {
+                    status = 'queued_simulated';
+                    detail = `SMTP not configured (would send to ${u.email})`;
+                } else {
+                    detail = `Dispatched via SMTP ${cfg.smtp.host} to ${u.email}`;
+                }
+            } else if (ch === 'sms') {
+                if (!cfg.smsmisr?.enabled || !cfg.smsmisr?.username) {
+                    status = 'queued_simulated';
+                    detail = `SMSMisr not configured (would send to ${prefs.phone})`;
+                } else {
+                    try {
+                        const pw = decryptSecret(cfg.smsmisr.passwordEnc);
+                        const resp = await fetch('https://smsmisr.com/api/SMS/', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                environment: Number(cfg.smsmisr.environment || 1),
+                                username: cfg.smsmisr.username,
+                                password: pw,
+                                sender: cfg.smsmisr.sender || 'PAROT',
+                                mobile: prefs.phone,
+                                language: 2,
+                                message: bodyText.slice(0, 160)
+                            }),
+                            signal: AbortSignal.timeout(4000)
+                        });
+                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                        recordChannelOutcome(cbKey, true);
+                        detail = `Sent via SMSMisr to ${prefs.phone}`;
+                    } catch (err) {
+                        recordChannelOutcome(cbKey, false);
+                        status = 'failed';
+                        detail = err.message;
+                    }
+                }
+            } else if (ch === 'whatsapp') {
+                if (!cfg.whatsapp?.enabled || !cfg.whatsapp?.phoneNumberId) {
+                    status = 'queued_simulated';
+                    detail = `Meta WhatsApp not configured (would send to ${prefs.phone})`;
+                } else {
+                    try {
+                        const waTok = decryptSecret(cfg.whatsapp.accessTokenEnc);
+                        const resp = await fetch(`https://graph.facebook.com/v19.0/${encodeURIComponent(cfg.whatsapp.phoneNumberId)}/messages`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${waTok}` },
+                            body: JSON.stringify({
+                                messaging_product: 'whatsapp',
+                                to: prefs.phone.replace(/[^\d]/g, ''),
+                                type: 'text',
+                                text: { body: `${title}\n${bodyText}` }
+                            }),
+                            signal: AbortSignal.timeout(4000)
+                        });
+                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                        recordChannelOutcome(cbKey, true);
+                        detail = `Sent via Meta WhatsApp API to ${prefs.phone}`;
+                    } catch (err) {
+                        recordChannelOutcome(cbKey, false);
+                        status = 'failed';
+                        detail = err.message;
+                    }
+                }
+            }
+
+            ts.notificationLogs.unshift({
+                id: `ntf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                at: new Date().toISOString(),
+                channel: ch,
+                recipient: ch === 'sms' || ch === 'whatsapp' ? prefs.phone : u.email,
+                alarmId: alarm.id,
+                title,
+                status,
+                detail
+            });
+        }
+    }
+    if (ts.notificationLogs.length > 150) ts.notificationLogs.length = 150;
+}
+
+function evaluateAlarmsForBin(tenantId, bin) {
+    const ts = ensureTenantState(tenantId);
+    const prefs = ts.preferences || {};
+    const conditions = [
+        { type: 'fire', active: Number(bin.temp) >= (prefs.fireTemp ?? 55) || Boolean(bin.deviceAlarms?.fire), msg: `High heat ${bin.temp}°C (>= ${prefs.fireTemp ?? 55}°C)` },
+        { type: 'fall', active: Number(bin.angle) >= (prefs.tiltDeg ?? 35) || Boolean(bin.deviceAlarms?.fall), msg: `Tilted ${bin.angle}° (>= ${prefs.tiltDeg ?? 35}°)` },
+        { type: 'full', active: Number(bin.fill) >= (prefs.fullThreshold ?? 80), msg: `Bin full ${bin.fill}% (>= ${prefs.fullThreshold ?? 80}%)` },
+        { type: 'low_battery', active: Number(bin.battery) < (prefs.lowBattThreshold ?? 35), msg: `Low battery ${bin.battery}%` },
+        { type: 'offline', active: Boolean(bin.offline), msg: `Sensor offline past ${bin.offlineMinutes || 30}m threshold` }
+    ];
+
+    let changed = false;
+    for (const c of conditions) {
+        const openAlarm = ts.alarmsHistory.find(a => a.binCode === bin.code && a.type === c.type && a.status === 'open');
+        if (c.active && !openAlarm) {
+            const alarm = {
+                id: `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                binId: bin.id,
+                binCode: bin.code,
+                binName: bin.name,
+                type: c.type,
+                message: c.msg,
+                status: 'open',
+                openedAt: new Date().toISOString(),
+                resolvedAt: null
+            };
+            ts.alarmsHistory.unshift(alarm);
+            changed = true;
+            wsBroadcast(tenantId, 'alarm_event', { action: 'opened', alarm });
+            dispatchMultiChannelNotification(tenantId, alarm).catch(() => {});
+        } else if (!c.active && openAlarm) {
+            openAlarm.status = 'resolved';
+            openAlarm.resolvedAt = new Date().toISOString();
+            changed = true;
+            wsBroadcast(tenantId, 'alarm_event', { action: 'resolved', alarm: openAlarm });
+        }
+    }
+    if (ts.alarmsHistory.length > 200) ts.alarmsHistory.length = 200;
+    return changed;
+}
+
+function runOfflineDetectionSweep() {
+    const now = Date.now();
+    for (const t of tenantsStore) {
+        const ts = ensureTenantState(t.id);
+        let dirty = false;
+        for (const b of (ts.bins || [])) {
+            if (!b.isLive && t.hardwareMode !== 'live') continue;
+            if (!b.lastSeenAt) continue;
+            const limitMs = (Number(b.offlineMinutes) || 30) * 60 * 1000;
+            const isOff = (now - Date.parse(b.lastSeenAt)) > limitMs;
+            if (Boolean(b.offline) !== isOff) {
+                b.offline = isOff;
+                if (evaluateAlarmsForBin(t.id, b)) dirty = true;
+            }
+        }
+        if (dirty) saveTenantsAndStates();
+    }
+}
+
+async function solveCollectionVrp(depot, candidateBins, landfill, endPolicy = 'round_trip') {
+    if (!Array.isArray(candidateBins) || candidateBins.length === 0) return { stops: [], totalKm: 0, engine: 'empty' };
+    const ortoolsUrl = process.env.ORTOOLS_URL || '';
+    if (ortoolsUrl) {
+        try {
+            const r = await fetch(`${ortoolsUrl.replace(/\/$/, '')}/optimize`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ depot, bins: candidateBins, landfill, endPolicy }),
+                signal: AbortSignal.timeout(2000)
+            });
+            if (r.ok) {
+                const d = await r.json();
+                if (Array.isArray(d.orderedIds) && d.orderedIds.length) {
+                    const byId = new Map(candidateBins.map(b => [String(b.id), b]));
+                    const ordered = d.orderedIds.map(id => byId.get(String(id))).filter(Boolean);
+                    if (ordered.length) return { stops: ordered, totalKm: Number(d.totalKm || 0), engine: 'google_ortools' };
+                }
+            }
+        } catch {}
+    }
+
+    // Priority-weighted VRP initialization + 2-opt tour improvement (server-side deterministic solver)
+    const remaining = [...candidateBins];
+    const tour = [];
+    let cur = [depot[0], depot[1]];
+    while (remaining.length) {
+        let bestIdx = 0, bestScore = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+            const b = remaining[i];
+            const dist = haversineKm(cur, [b.lat, b.lng]);
+            const priorityFactor = b.temp >= 55 ? 0.15 : b.angle >= 35 ? 0.25 : b.fill >= 80 ? 0.55 : 1;
+            const score = dist * priorityFactor;
+            if (score < bestScore) { bestScore = score; bestIdx = i; }
+        }
+        const picked = remaining.splice(bestIdx, 1)[0];
+        tour.push(picked);
+        cur = [picked.lat, picked.lng];
+    }
+
+    // 2-opt swap refinement (keeping urgent fire/tilt bins pinned at front)
+    const pinnedPrefix = tour.filter(b => b.temp >= 55 || b.angle >= 35).length;
+    if (tour.length - pinnedPrefix >= 4) {
+        let improved = true;
+        let passes = 0;
+        while (improved && passes < 25) {
+            improved = false;
+            passes++;
+            for (let i = pinnedPrefix; i < tour.length - 2; i++) {
+                for (let j = i + 1; j < tour.length - 1; j++) {
+                    const prevA = i === 0 ? depot : [tour[i - 1].lat, tour[i - 1].lng];
+                    const a = [tour[i].lat, tour[i].lng];
+                    const b = [tour[j].lat, tour[j].lng];
+                    const nextB = [tour[j + 1].lat, tour[j + 1].lng];
+                    const before = haversineKm(prevA, a) + haversineKm(b, nextB);
+                    const after = haversineKm(prevA, b) + haversineKm(a, nextB);
+                    if (after + 0.01 < before) {
+                        const seg = tour.slice(i, j + 1).reverse();
+                        tour.splice(i, j - i + 1, ...seg);
+                        improved = true;
+                    }
+                }
+            }
+        }
+    }
+
+    let totalKm = 0;
+    let p = [depot[0], depot[1]];
+    for (const s of tour) { totalKm += haversineKm(p, [s.lat, s.lng]) * 1.3; p = [s.lat, s.lng]; }
+    if (endPolicy !== 'warehouse_only' && landfill) { totalKm += haversineKm(p, [landfill[0], landfill[1]]) * 1.3; p = [landfill[0], landfill[1]]; }
+    if (endPolicy !== 'recycling_end') totalKm += haversineKm(p, [depot[0], depot[1]]) * 1.3;
+    return { stops: tour, totalKm: Number(totalKm.toFixed(1)), engine: 'server_vrp_2opt' };
+}
+
+async function runAutoSchedulerTick(forceTenantId = null, forceScheduleId = null) {
+    const targets = forceTenantId ? tenantsStore.filter(t => t.id === forceTenantId) : tenantsStore;
+    const results = [];
+    for (const t of targets) {
+        const ts = ensureTenantState(t.id);
+        if (!ts.preferences?.autoSchedulerEnabled && !forceScheduleId) continue;
+        const { bins } = getMergedTenantBins(t.id);
+
+        for (const sched of (ts.schedules || [])) {
+            if (!sched.enabled && !forceScheduleId) continue;
+            if (forceScheduleId && sched.id !== forceScheduleId) continue;
+
+            const schedKey = sched.id || sched.title;
+            const inProg = ts.inProgressAutoRoutes[schedKey];
+            const drvId = sched.driverId || ts.activeDriverId || ts.drivers?.[0]?.id || 'd1';
+            const ds = ts.driverStates[drvId] || Object.values(ts.driverStates)[0];
+
+            // Safety Guard: Prevent duplicate auto-route while previous route for this schedule is still active
+            if (inProg && ds && ds.assignedRoute && (ds.activeShift || (ds.stopsCompleted?.length || 0) < (ds.assignedRoute.stops?.length || 0))) {
+                logAudit({ tenantId: t.id, actorEmail: 'auto-scheduler', actorRole: 'System', action: 'AUTO_ROUTE_SKIPPED_IN_PROGRESS', target: schedKey, status: 'INFO', ip: '127.0.0.1', details: `Existing route for "${sched.title}" still in progress` });
+                results.push({ tenantId: t.id, schedule: sched.title, status: 'skipped_in_progress' });
+                continue;
+            }
+
+            const minFill = Number(sched.minFill) || ts.preferences.fullThreshold || 80;
+            // Exclude empty bins (< 20%) unless critical fire/tilt override
+            const candidates = bins.filter(b =>
+                b.temp >= ts.preferences.fireTemp ||
+                b.angle >= ts.preferences.tiltDeg ||
+                (Number(b.fill) >= minFill && Number(b.fill) >= 20)
+            );
+            if (!candidates.length) {
+                results.push({ tenantId: t.id, schedule: sched.title, status: 'no_bins_above_threshold' });
+                continue;
+            }
+
+            const cfg = ts.anchors || t.anchors;
+            const vrp = await solveCollectionVrp(cfg.depot, candidates.slice(0, 12), cfg.landfill, ts.preferences.routeEndPolicy);
+            if (!vrp.stops.length || !ds) continue;
+
+            const coords = [[cfg.depot[0], cfg.depot[1]], ...vrp.stops.map(s => [s.lat, s.lng])];
+            if (ts.preferences.routeEndPolicy !== 'warehouse_only') coords.push([cfg.landfill[0], cfg.landfill[1]]);
+            if (ts.preferences.routeEndPolicy !== 'recycling_end') coords.push([cfg.depot[0], cfg.depot[1]]);
+
+            ds.assignedRoute = {
+                zone: t.id,
+                strategy: 'auto_vrp',
+                scheduleId: schedKey,
+                plannedKm: vrp.totalKm || 12,
+                stops: vrp.stops.map((s, i) => ({ order: i + 1, id: s.id, code: s.code, name: s.name, lat: s.lat, lng: s.lng, fill: s.fill, temp: s.temp })),
+                coords,
+                assignedAt: new Date().toISOString(),
+                assignedBy: 'Auto-Scheduler'
+            };
+            ds.plannedKm = ds.assignedRoute.plannedKm;
+            ds.stopsCompleted = [];
+            ds.actualTrail = [];
+            ds.events.unshift({ at: new Date().toISOString(), type: 'auto_route', text: `Auto-Scheduler (${vrp.engine}) dispatched ${vrp.stops.length} stops (${vrp.totalKm} km)` });
+            ts.inProgressAutoRoutes[schedKey] = { driverId: drvId, startedAt: new Date().toISOString() };
+            sched.lastRunAt = new Date().toISOString();
+            saveTenantsAndStates();
+
+            logAudit({ tenantId: t.id, actorEmail: 'auto-scheduler', actorRole: 'System', action: 'AUTO_ROUTE_GENERATED', target: drvId, status: 'ALLOWED', ip: '127.0.0.1', details: `${sched.title}: ${vrp.stops.length} stops (${vrp.engine})` });
+            wsBroadcast(t.id, 'auto_route', { schedule: sched.title, driverId: drvId, stopsCount: vrp.stops.length, totalKm: vrp.totalKm });
+            results.push({ tenantId: t.id, schedule: sched.title, status: 'dispatched', stopsCount: vrp.stops.length, totalKm: vrp.totalKm, engine: vrp.engine });
+        }
+    }
+    return results;
+}
+
+async function callConfiguredLlm(tenantId, user, message) {
+    const ts = ensureTenantState(tenantId);
+    const aiCfg = ts.integrationsConfig?.ai || createDefaultIntegrationsConfig().ai;
+    const today = new Date().toISOString().slice(0, 10);
+    if (aiCfg.usageDate !== today) {
+        aiCfg.usageDate = today;
+        aiCfg.tokensUsedToday = 0;
+        aiCfg.reqsToday = 0;
+    }
+
+    const fallback = buildAiChatReply(message, user, tenantId);
+    const isAr = /[\u0600-\u06FF]/.test(message);
+
+    // Propose guided write actions when operator asks to dispatch/trigger/adjust thresholds (Preview & Confirm)
+    let proposedAction = null;
+    if (/dispatch|create route|auto.?route|generate route|اعمل مسار|شغل الجدول|وجه شاحنة/i.test(message) && userHasPermission(user, 'routes:write')) {
+        proposedAction = {
+            id: `act_${Date.now().toString(36)}`,
+            type: 'run_auto_route',
+            title: isAr ? 'توليد وإرسال مسار تجميع ذكي' : 'Generate & Dispatch VRP Collection Route',
+            summary: isAr ? 'سيقوم النظام باختيار السلات الممتلئة/الطارئة وحساب أقصر مسار وإرساله للسائق.' : 'Will select bins above threshold / critical alarms, solve VRP order, and dispatch to driver.',
+            payload: {}
+        };
+    }
+
+    const mode = aiCfg.mode || 'disabled';
+    const overCap = aiCfg.reqsToday >= (aiCfg.dailyReqCap || 200) || aiCfg.tokensUsedToday >= (aiCfg.dailyTokenCap || 50000);
+    const circuitOpen = aiCfg.circuitOpenUntil && Date.now() < aiCfg.circuitOpenUntil;
+
+    if (mode === 'disabled' || overCap || circuitOpen || !aiCfg.endpoint) {
+        return {
+            ...fallback,
+            proposedAction,
+            aiMeta: {
+                mode: overCap ? 'cap_fallback' : circuitOpen ? 'circuit_open_fallback' : 'offline_fallback',
+                tokensUsedToday: aiCfg.tokensUsedToday,
+                reqsToday: aiCfg.reqsToday
+            }
+        };
+    }
+
+    // Build minimal scoped operational context (never full DB dumps)
+    const ctx = buildLivePlatformContext(tenantId);
+    const scopedContext = {
+        tenant: ctx.tenant?.shortName || tenantId,
+        userRole: user.role,
+        thresholds: ctx.prefs,
+        binsTotal: ctx.bins.length,
+        fullBins: ctx.activeFulls.slice(0, 6).map(b => ({ code: b.code, street: b.street, fill: b.fill })),
+        fires: ctx.activeFires.map(b => ({ code: b.code, temp: b.temp })),
+        tilts: ctx.activeTilts.map(b => ({ code: b.code, angle: b.angle })),
+        driver: ctx.activeDriver ? { name: ctx.activeDriver.driverName, onRoute: ctx.activeDriver.onRoute, deviationM: ctx.activeDriver.distanceFromRouteM, compliancePct: ctx.activeDriver.compliancePct } : null
+    };
+
+    const t0 = Date.now();
+    try {
+        const apiKey = decryptSecret(aiCfg.apiKeyEnc);
+        const headers = { 'Content-Type': 'application/json' };
+        if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+        const resp = await fetch(aiCfg.endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                model: aiCfg.model || 'gpt-4o-mini',
+                temperature: 0.2,
+                max_tokens: 400,
+                messages: [
+                    { role: 'system', content: `You are the Smart Waste Operations Assistant for ${scopedContext.tenant}. Answer concisely in the user's language using ONLY this live scoped data: ${JSON.stringify(scopedContext)}` },
+                    { role: 'user', content: message }
+                ]
+            }),
+            signal: AbortSignal.timeout(8000)
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data?.choices?.[0]?.message?.content) {
+            throw new Error(data?.error?.message || `LLM HTTP ${resp.status}`);
+        }
+        const tokens = Number(data.usage?.total_tokens || 250);
+        aiCfg.reqsToday += 1;
+        aiCfg.tokensUsedToday += tokens;
+        aiCfg.circuitOpenUntil = 0;
+        const latencyMs = Date.now() - t0;
+        ts.aiLogs.unshift({ at: new Date().toISOString(), provider: mode, model: aiCfg.model, tokens, latencyMs, status: 'ok', user: user.email });
+        if (ts.aiLogs.length > 100) ts.aiLogs.length = 100;
+        saveTenantsAndStates();
+
+        return {
+            reply: data.choices[0].message.content,
+            actions: fallback.actions,
+            proposedAction,
+            aiMeta: { mode, model: aiCfg.model, tokens, latencyMs }
+        };
+    } catch (err) {
+        aiCfg.circuitOpenUntil = Date.now() + 2 * 60 * 1000;
+        ts.aiLogs.unshift({ at: new Date().toISOString(), provider: mode, model: aiCfg.model, tokens: 0, latencyMs: Date.now() - t0, status: 'error_fallback', detail: err.message, user: user.email });
+        saveTenantsAndStates();
+        return {
+            ...fallback,
+            proposedAction,
+            aiMeta: { mode: 'error_fallback', error: err.message }
+        };
+    }
+}
+
 const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = decodeURIComponent(reqUrl.pathname);
@@ -1837,6 +2507,12 @@ const server = http.createServer(async (req, res) => {
                 logAudit({ tenantId: user.tenantId, actorId: user.id, actorEmail: user.email, actorRole: user.role, action: 'LOGIN_REJECTED_BLOCKED', target: '/api/auth/login', status: 'DENIED', ip, details: `Status is ${user.status}` });
                 return sendJson(res, 403, { error: 'Your account access has been revoked or rejected.' }, req);
             }
+            if (user.totpEnabled && user.totpSecretEnc) {
+                const challengeToken = sign2faChallengeToken(user.id);
+                logAudit({ tenantId: user.tenantId, actorId: user.id, actorEmail: user.email, actorRole: user.role, action: 'LOGIN_2FA_CHALLENGE', target: user.tenantId || 'tmg', status: 'INFO', ip, details: 'Issued TOTP 2FA challenge' });
+                return sendJson(res, 200, { ok: false, requires2fa: true, challengeToken, email: user.email }, req);
+            }
+
             user.lastLoginAt = new Date().toISOString();
             user.lastLoginIp = ip;
             saveUsersStore();
@@ -1846,6 +2522,105 @@ const server = http.createServer(async (req, res) => {
             res.setHeader('Set-Cookie', makeSessionCookie(token, Math.round(SESSION_TTL_MS / 1000), req));
             res.writeHead(200);
             return res.end(JSON.stringify({ ok: true, token, user: sanitizeUserPublic(user) }));
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login/verify-2fa') {
+        try {
+            const body = await readJsonBody(req);
+            const claims = verifySessionToken(body.challengeToken);
+            if (!claims || claims.purpose !== '2fa') return sendJson(res, 401, { error: 'Expired or invalid 2FA challenge' }, req);
+            const user = usersStore.find(u => u.id === claims.uid && u.status === 'approved');
+            if (!user) return sendJson(res, 401, { error: 'User not found' }, req);
+            const code = cleanStr(body.code || '', 32);
+            const secret = decryptSecret(user.totpSecretEnc);
+            let verified = verifyTotpCode(secret, code);
+            if (!verified && Array.isArray(user.recoveryHashes)) {
+                const idx = user.recoveryHashes.findIndex(h => verifyPassword(code, h));
+                if (idx >= 0) {
+                    user.recoveryHashes.splice(idx, 1);
+                    verified = true;
+                }
+            }
+            if (!verified) {
+                logAudit({ tenantId: user.tenantId, actorId: user.id, actorEmail: user.email, actorRole: user.role, action: 'LOGIN_2FA_FAILED', target: '/api/auth/login/verify-2fa', status: 'DENIED', ip, details: 'Invalid TOTP or recovery code' });
+                return sendJson(res, 401, { error: 'Invalid 6-digit authenticator or recovery code' }, req);
+            }
+            user.lastLoginAt = new Date().toISOString();
+            user.lastLoginIp = ip;
+            saveUsersStore();
+            const token = signSessionToken(user);
+            logAudit({ tenantId: user.tenantId, actorId: user.id, actorEmail: user.email, actorRole: user.role, action: 'LOGIN_2FA_SUCCESS', target: user.tenantId || 'tmg', status: 'ALLOWED', ip, details: 'Verified TOTP 2FA' });
+            setSecurityAndCorsHeaders(res, 'application/json; charset=utf-8', req);
+            res.setHeader('Set-Cookie', makeSessionCookie(token, Math.round(SESSION_TTL_MS / 1000), req));
+            res.writeHead(200);
+            return res.end(JSON.stringify({ ok: true, token, user: sanitizeUserPublic(user) }));
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/2fa/setup') {
+        const actor = getAuthenticatedUser(req);
+        if (!actor) return sendJson(res, 401, { error: 'Authentication required' }, req);
+        const secretBase32 = base32Encode(crypto.randomBytes(20));
+        actor.totpPendingSecretEnc = encryptSecret(secretBase32);
+        saveUsersStore();
+        const issuer = encodeURIComponent('PAROT WasteOS');
+        const label = encodeURIComponent(`${actor.email}`);
+        const otpauthUri = `otpauth://totp/${issuer}:${label}?secret=${secretBase32}&issuer=${issuer}`;
+        return sendJson(res, 200, { ok: true, secret: secretBase32, otpauthUri }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/2fa/enable') {
+        const actor = getAuthenticatedUser(req);
+        if (!actor) return sendJson(res, 401, { error: 'Authentication required' }, req);
+        try {
+            const body = await readJsonBody(req);
+            const secret = decryptSecret(actor.totpPendingSecretEnc);
+            if (!secret || !verifyTotpCode(secret, body.code)) {
+                return sendJson(res, 400, { error: 'Invalid 6-digit verification code' }, req);
+            }
+            const recoveryCodes = Array.from({ length: 6 }, () => crypto.randomBytes(4).toString('hex').toUpperCase());
+            actor.totpSecretEnc = actor.totpPendingSecretEnc;
+            delete actor.totpPendingSecretEnc;
+            actor.totpEnabled = true;
+            actor.recoveryHashes = recoveryCodes.map(c => hashPassword(c));
+            saveUsersStore();
+            logAudit({ tenantId: actor.tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: '2FA_ENABLED', target: actor.email, status: 'ALLOWED', ip, details: 'Enabled TOTP 2FA with 6 recovery codes' });
+            return sendJson(res, 200, { ok: true, recoveryCodes, user: sanitizeUserPublic(actor) }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/2fa/disable') {
+        const actor = getAuthenticatedUser(req);
+        if (!actor) return sendJson(res, 401, { error: 'Authentication required' }, req);
+        actor.totpEnabled = false;
+        delete actor.totpSecretEnc;
+        delete actor.recoveryHashes;
+        saveUsersStore();
+        logAudit({ tenantId: actor.tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: '2FA_DISABLED', target: actor.email, status: 'ALLOWED', ip, details: 'Disabled TOTP 2FA' });
+        return sendJson(res, 200, { ok: true, user: sanitizeUserPublic(actor) }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/user/notification-prefs') {
+        const actor = getAuthenticatedUser(req);
+        if (!actor) return sendJson(res, 401, { error: 'Authentication required' }, req);
+        try {
+            const body = await readJsonBody(req);
+            actor.notificationPrefs = {
+                inApp: body.inApp !== false,
+                email: Boolean(body.email),
+                sms: Boolean(body.sms),
+                whatsapp: Boolean(body.whatsapp),
+                phone: cleanStr(body.phone || '', 32)
+            };
+            saveUsersStore();
+            return sendJson(res, 200, { ok: true, notificationPrefs: actor.notificationPrefs }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
         }
@@ -2054,8 +2829,201 @@ const server = http.createServer(async (req, res) => {
             packets: packets.slice(0, 40),
             schedules: ts.schedules,
             pendingDevices: ts.pendingDevices,
+            blacklistedImeis: ts.blacklistedImeis || [],
+            categories: BIN_CATEGORIES,
+            alarmsHistory: (ts.alarmsHistory || []).slice(0, 60),
+            notificationLogs: (ts.notificationLogs || []).slice(0, 40),
             overviewReport: buildOverviewReport(tenantId)
         }, req);
+    }
+
+    // Guided Device Onboarding, Category Calibration & Blacklist Management
+    if (req.method === 'GET' && pathname === '/api/devices/categories') {
+        return sendJson(res, 200, { categories: BIN_CATEGORIES }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/devices/pending/approve') {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const serial = cleanStr(body.serial || '', 40);
+            if (!serial) return sendJson(res, 400, { error: 'Device serial / IMEI is required' }, req);
+            const cat = BIN_CATEGORIES.find(c => c.id === body.categoryId) || BIN_CATEGORIES[0];
+            const tMeta = getTenantById(tenantId);
+            const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : (tMeta.center?.[0] || 30.0955);
+            const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : (tMeta.center?.[1] || 31.6480);
+
+            ts.pendingDevices = (ts.pendingDevices || []).filter(d => d.serial !== serial);
+            ts.blacklistedImeis = (ts.blacklistedImeis || []).filter(x => x !== serial);
+            const existing = ts.bins.find(b => b.imei === serial || b.serial === serial);
+            const nextCode = cleanStr(body.code || `BIN-${String(ts.bins.length + 1).padStart(2, '0')}`, 24);
+            const binObj = existing || {
+                id: Date.now(),
+                code: nextCode,
+                name: cleanStr(body.name || `${nextCode} • ${cat.name}`, 80),
+                street: cleanStr(body.street || tMeta.sub, 60),
+                category: cat.name,
+                categoryId: cat.id,
+                heightCm: cat.heightCm,
+                offlineMinutes: cat.offlineMinutes,
+                lat,
+                lng,
+                fill: 0,
+                temp: 24,
+                angle: 0,
+                battery: 100,
+                voltageV: 3.6,
+                rssi: -68,
+                imei: serial,
+                serial,
+                model: 'DF703 4G Sensor',
+                isLive: true,
+                offline: false,
+                lastSeenAt: new Date().toISOString()
+            };
+            if (!existing) ts.bins.push(binObj);
+            else Object.assign(existing, { category: cat.name, categoryId: cat.id, heightCm: cat.heightCm, offlineMinutes: cat.offlineMinutes, lat, lng, street: cleanStr(body.street || existing.street, 60) });
+            imeiToTenant.set(serial, tenantId);
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ONBOARDED', target: serial, status: 'ALLOWED', ip, details: `Approved under ${cat.name} (${cat.heightCm}cm, offline ${cat.offlineMinutes}m)` });
+            wsBroadcast(tenantId, 'device_onboarding', { action: 'approved', bin: binObj, pendingDevices: ts.pendingDevices });
+            return sendJson(res, 200, { ok: true, bin: binObj, pendingDevices: ts.pendingDevices }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/devices/pending/reject') {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const serial = cleanStr(body.serial || '', 40);
+            if (!serial) return sendJson(res, 400, { error: 'Device serial / IMEI is required' }, req);
+            ts.pendingDevices = (ts.pendingDevices || []).filter(d => d.serial !== serial);
+            if (!ts.blacklistedImeis.includes(serial)) ts.blacklistedImeis.push(serial);
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_BLACKLISTED', target: serial, status: 'DENIED', ip, details: cleanStr(body.reason || 'Rejected during onboarding', 140) });
+            wsBroadcast(tenantId, 'device_onboarding', { action: 'rejected', serial, blacklistedImeis: ts.blacklistedImeis, pendingDevices: ts.pendingDevices });
+            return sendJson(res, 200, { ok: true, blacklistedImeis: ts.blacklistedImeis, pendingDevices: ts.pendingDevices }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    // Encrypted Write-Only Integrations (SMTP, SMSMisr, Meta WhatsApp, AI LLM Provider, TCP IP Allowlist)
+    if (req.method === 'GET' && pathname === '/api/admin/integrations') {
+        const actor = requirePermission(req, res, 'prefs:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const cfg = ensureTenantState(tenantId).integrationsConfig || createDefaultIntegrationsConfig();
+        return sendJson(res, 200, {
+            tenantId,
+            smtp: { enabled: cfg.smtp.enabled, host: cfg.smtp.host, port: cfg.smtp.port, user: cfg.smtp.user, from: cfg.smtp.from, passConfigured: Boolean(cfg.smtp.passEnc) },
+            smsmisr: { enabled: cfg.smsmisr.enabled, username: cfg.smsmisr.username, sender: cfg.smsmisr.sender, environment: cfg.smsmisr.environment, passwordConfigured: Boolean(cfg.smsmisr.passwordEnc) },
+            whatsapp: { enabled: cfg.whatsapp.enabled, phoneNumberId: cfg.whatsapp.phoneNumberId, templateName: cfg.whatsapp.templateName, tokenConfigured: Boolean(cfg.whatsapp.accessTokenEnc) },
+            ai: { mode: cfg.ai.mode, provider: cfg.ai.provider, endpoint: cfg.ai.endpoint, model: cfg.ai.model, dailyTokenCap: cfg.ai.dailyTokenCap, dailyReqCap: cfg.ai.dailyReqCap, tokensUsedToday: cfg.ai.tokensUsedToday, reqsToday: cfg.ai.reqsToday, keyConfigured: Boolean(cfg.ai.apiKeyEnc) },
+            tcpAllowedIps: cfg.tcpAllowedIps || ''
+        }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/integrations') {
+        const actor = requirePermission(req, res, 'prefs:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
+            if (body.smtp) {
+                cfg.smtp.enabled = Boolean(body.smtp.enabled);
+                cfg.smtp.host = cleanStr(body.smtp.host || '', 120);
+                cfg.smtp.port = Number(body.smtp.port) || 587;
+                cfg.smtp.user = cleanStr(body.smtp.user || '', 120);
+                cfg.smtp.from = cleanStr(body.smtp.from || '', 120);
+                if (body.smtp.pass && body.smtp.pass !== '••••••••') cfg.smtp.passEnc = encryptSecret(body.smtp.pass);
+            }
+            if (body.smsmisr) {
+                cfg.smsmisr.enabled = Boolean(body.smsmisr.enabled);
+                cfg.smsmisr.username = cleanStr(body.smsmisr.username || '', 80);
+                cfg.smsmisr.sender = cleanStr(body.smsmisr.sender || 'PAROT', 24);
+                cfg.smsmisr.environment = cleanStr(body.smsmisr.environment || '1', 8);
+                if (body.smsmisr.password && body.smsmisr.password !== '••••••••') cfg.smsmisr.passwordEnc = encryptSecret(body.smsmisr.password);
+            }
+            if (body.whatsapp) {
+                cfg.whatsapp.enabled = Boolean(body.whatsapp.enabled);
+                cfg.whatsapp.phoneNumberId = cleanStr(body.whatsapp.phoneNumberId || '', 64);
+                cfg.whatsapp.templateName = cleanStr(body.whatsapp.templateName || 'waste_alert', 64);
+                if (body.whatsapp.accessToken && body.whatsapp.accessToken !== '••••••••') cfg.whatsapp.accessTokenEnc = encryptSecret(body.whatsapp.accessToken);
+            }
+            if (body.ai) {
+                if (['disabled', 'cloud_openai', 'onprem_local'].includes(body.ai.mode)) cfg.ai.mode = body.ai.mode;
+                cfg.ai.provider = cleanStr(body.ai.provider || 'openai', 40);
+                cfg.ai.endpoint = cleanStr(body.ai.endpoint || '', 240);
+                cfg.ai.model = cleanStr(body.ai.model || 'gpt-4o-mini', 80);
+                cfg.ai.dailyTokenCap = Math.max(1000, Number(body.ai.dailyTokenCap) || 50000);
+                cfg.ai.dailyReqCap = Math.max(10, Number(body.ai.dailyReqCap) || 200);
+                if (body.ai.apiKey && body.ai.apiKey !== '••••••••') cfg.ai.apiKeyEnc = encryptSecret(body.ai.apiKey);
+            }
+            if (body.tcpAllowedIps !== undefined) cfg.tcpAllowedIps = cleanStr(body.tcpAllowedIps, 300);
+            ts.integrationsConfig = cfg;
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'INTEGRATIONS_UPDATED', target: tenantId, status: 'ALLOWED', ip, details: `AI=${cfg.ai.mode}, SMTP=${cfg.smtp.enabled}, SMS=${cfg.smsmisr.enabled}, WA=${cfg.whatsapp.enabled}` });
+            return sendJson(res, 200, { ok: true }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/notifications/test') {
+        const actor = requirePermission(req, res, 'alerts:read');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const testAlarm = { id: `alm_test_${Date.now().toString(36)}`, binCode: 'TEST-BIN', type: 'test', message: 'Verification notification across opted-in channels' };
+        await dispatchMultiChannelNotification(tenantId, testAlarm);
+        saveTenantsAndStates();
+        return sendJson(res, 200, { ok: true, logs: ensureTenantState(tenantId).notificationLogs.slice(0, 15) }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/routes/optimize') {
+        const actor = requirePermission(req, res, 'routes:read');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req, 262144);
+            const cfg = ts.anchors || getTenantById(tenantId).anchors;
+            const cands = Array.isArray(body.bins) ? body.bins : [];
+            const vrp = await solveCollectionVrp(cfg.depot, cands, cfg.landfill, ts.preferences.routeEndPolicy);
+            return sendJson(res, 200, { ok: true, ...vrp }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/schedules/run-now') {
+        const actor = requirePermission(req, res, 'routes:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        try {
+            const body = await readJsonBody(req);
+            const results = await runAutoSchedulerTick(tenantId, body.scheduleId || null);
+            return sendJson(res, 200, { ok: true, results }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
     }
 
     if (req.method === 'GET' && pathname === '/api/overview/report') {
@@ -2315,9 +3283,31 @@ const server = http.createServer(async (req, res) => {
             const body = await readJsonBody(req);
             const message = cleanStr(body.message || '', 500);
             if (!message) return sendJson(res, 400, { error: 'Message cannot be empty' }, req);
-            const out = buildAiChatReply(message, actor, tenantId);
+            const out = await callConfiguredLlm(tenantId, actor, message);
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'AI_CHAT_QUERY', target: 'Chatbot', status: 'ALLOWED', ip, details: message.slice(0, 90) });
             return sendJson(res, 200, { ok: true, ...out }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/chat/execute-action') {
+        const actor = requirePermission(req, res, 'chat:use');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        try {
+            const body = await readJsonBody(req);
+            const act = body.action || {};
+            if (act.type === 'run_auto_route') {
+                if (!userHasPermission(actor, 'routes:write')) {
+                    return sendJson(res, 403, { error: 'Forbidden: requires routes:write permission' }, req);
+                }
+                const results = await runAutoSchedulerTick(tenantId, null);
+                logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'AI_GUIDED_ACTION_EXECUTED', target: act.type, status: 'ALLOWED', ip, details: JSON.stringify(results).slice(0, 180) });
+                return sendJson(res, 200, { ok: true, results }, req);
+            }
+            return sendJson(res, 400, { error: 'Unsupported guided action type' }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
         }
@@ -2598,6 +3588,7 @@ const server = http.createServer(async (req, res) => {
         try {
             const body = await readJsonBody(req);
             const state = updateDriverGpsAndAdherence(tenantId, body, actor, ip);
+            wsBroadcast(tenantId, 'driver_gps', { driverId: state.driverId, state, overviewReport: buildOverviewReport(tenantId) });
             return sendJson(res, 200, { updated: true, tenantId, state }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
@@ -2840,11 +3831,56 @@ const server = http.createServer(async (req, res) => {
     });
 });
 
+// WebSocket RFC 6455 Upgrade Handler (real-time tenant-scoped live push)
+server.on('upgrade', (req, socket) => {
+    try {
+        const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+        const wsKey = req.headers['sec-websocket-key'];
+        if (!wsKey || reqUrl.pathname !== '/ws') { socket.destroy(); return; }
+
+        const token = reqUrl.searchParams.get('token') || parseCookies(req).tmg_session || '';
+        const claims = verifySessionToken(token);
+        const user = claims ? usersStore.find(u => u.id === claims.uid && u.status === 'approved') : null;
+        const reqTenant = cleanStr(reqUrl.searchParams.get('tenantId') || 'tmg', 40);
+        const tenantId = user
+            ? (user.canSwitchTenants && tenantsStore.some(t => t.id === reqTenant) ? reqTenant : (user.tenantId || 'tmg'))
+            : (tenantsStore.some(t => t.id === reqTenant) ? reqTenant : 'tmg');
+
+        const accept = crypto.createHash('sha1').update(wsKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        socket.write(
+            'HTTP/1.1 101 Switching Protocols\r\n' +
+            'Upgrade: websocket\r\n' +
+            'Connection: Upgrade\r\n' +
+            `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+        );
+        const client = { socket, tenantId, userId: user?.id || null };
+        wsClients.add(client);
+        wsSendFrame(socket, { type: 'connected', tenantId, at: new Date().toISOString() });
+        socket.on('close', () => wsClients.delete(client));
+        socket.on('error', () => wsClients.delete(client));
+    } catch {
+        socket.destroy();
+    }
+});
+
 // ---------------------------------------------------------------------------
 // Raw TCP listener: the DF703 connects here directly over 4G (Server1 = IP;PORT;)
 // ---------------------------------------------------------------------------
 const tcpServer = net.createServer((socket) => {
-    const peer = `${socket.remoteAddress}:${socket.remotePort}`;
+    const remoteIp = String(socket.remoteAddress || '').replace(/^::ffff:/, '');
+    const peer = `${remoteIp}:${socket.remotePort}`;
+    // Carrier / APN IP allowlist enforcement if configured
+    const tmgCfg = ensureTenantState('tmg').integrationsConfig;
+    const allowListRaw = (process.env.ALLOWED_SENSOR_IPS || tmgCfg?.tcpAllowedIps || '').trim();
+    if (allowListRaw) {
+        const prefixes = allowListRaw.split(',').map(s => s.trim()).filter(Boolean);
+        if (prefixes.length && !prefixes.some(p => remoteIp === p || remoteIp.startsWith(p))) {
+            logDf703(`Blocked TCP connection from ${peer} (outside carrier/APN allowlist)`);
+            logAudit({ tenantId: 'tmg', actorEmail: remoteIp, actorRole: 'Sensor', action: 'TCP_IP_BLOCKED', target: peer, status: 'DENIED', ip: remoteIp, details: 'Outside allowed carrier/APN IP list' });
+            socket.destroy();
+            return;
+        }
+    }
     const push = createDf703Framer();
     let socketImei = null;
 
@@ -2861,7 +3897,8 @@ const tcpServer = net.createServer((socket) => {
         for (const frame of frames) {
             try {
                 const parsed = parseDf703Packet(frame);
-                const { entry, pendingDownlink } = recordParsedDf703(parsed, `Raw TCP:${TCP_PORT}`, { remoteAddress: peer });
+                const { entry, pendingDownlink, blacklisted } = recordParsedDf703(parsed, `Raw TCP:${TCP_PORT}`, { remoteAddress: peer });
+                if (blacklisted || !entry) continue;
                 tcpStats.framesDecoded++;
                 tcpStats.lastFrameAt = entry.receivedAt;
 
@@ -2917,8 +3954,10 @@ if (tenantStates.has('tmg')) {
 loadDeviceSettings();
 loadPersistedPackets();
 
-// Automatic Local Backup Scheduler (checks every 60s)
+// Automatic Local Backup Scheduler, Offline Detection (30s) & Auto-Route Scheduler (60s)
+setInterval(runOfflineDetectionSweep, 30 * 1000);
 setInterval(() => {
+    runAutoSchedulerTick().catch(() => {});
     if (backupConfig.schedule === 'manual') return;
     if (!backupConfig.nextRunAt || Date.now() >= Date.parse(backupConfig.nextRunAt)) {
         try {

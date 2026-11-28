@@ -852,6 +852,11 @@
                         </div>
                     </div>
 
+                    <div id="auth2faChallengeBox" class="hidden soft-well p-3 space-y-2 border border-amber-500/40">
+                        <label for="login2faCode" class="block text-xs font-bold text-amber-500">Two-Factor Authentication (TOTP / Recovery Code)</label>
+                        <input id="login2faCode" type="text" placeholder="6-digit authenticator code" class="apple-input w-full px-3 py-2 text-sm font-mono">
+                    </div>
+
                     <p id="authFormError" role="alert" class="hidden text-xs font-semibold text-rose-500"></p>
 
                     <button type="submit" class="w-full py-3 pill-btn-primary text-sm font-bold flex items-center justify-center gap-2 chevron-nudge">
@@ -1555,6 +1560,25 @@
                     </details>
 
                     <div id="alertsSummaryGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
+
+                    <!-- Automatic Alarm Lifecycle (Open / Auto-Resolved) & Notification Delivery -->
+                    <div id="alarmsLifecycleCard" class="apple-card overflow-hidden">
+                        <div class="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 class="font-display text-base font-bold text-main">Alarm Lifecycle &amp; Multi-Channel Dispatch</h3>
+                                <p class="text-xs text-sub">Alarms open automatically on threshold crossing, fan out to opted-in channels (In-App, Email, SMSMisr, WhatsApp), and auto-resolve when cleared.</p>
+                            </div>
+                            <button type="button" onclick="testMultiChannelAlerts()" class="px-3.5 py-2 pill-btn-soft text-xs font-bold text-[#06B6D4]">Test Alert Channels</button>
+                        </div>
+                        <div class="overflow-x-auto max-h-64 overflow-y-auto">
+                            <table class="clean-table">
+                                <thead><tr><th>Bin</th><th>Type</th><th>Condition</th><th>Status</th><th>Opened / Resolved</th></tr></thead>
+                                <tbody id="alarmsLifecycleBody">
+                                    <tr><td colspan="5" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </section>
 
                 <!-- ============================================================== -->
@@ -1960,9 +1984,14 @@
                                 <div class="flex justify-between"><span class="text-sub">Trigger Threshold:</span><strong class="text-main" id="autoSchedTrigLbl">When bins reach 80%+</strong></div>
                                 <div class="flex justify-between"><span class="text-sub">Route Rule:</span><strong class="text-main" id="autoSchedLoopLbl">Via Recycling &amp; Return</strong></div>
                             </div>
-                            <button type="button" onclick="generateAiSuggestedSchedule()" class="w-full py-2.5 pill-btn-soft text-xs font-bold flex items-center justify-center gap-2">
-                                <i class="fa-solid fa-wand-magic-sparkles" style="color: var(--brand);"></i><span>Suggest Optimal Time Slot &amp; Explain Why</span>
-                            </button>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <button type="button" onclick="generateAiSuggestedSchedule()" class="w-full py-2.5 pill-btn-soft text-xs font-bold flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-wand-magic-sparkles" style="color: var(--brand);"></i><span>Suggest Optimal Time</span>
+                                </button>
+                                <button type="button" onclick="runAutoScheduleNow()" class="w-full py-2.5 pill-btn-primary text-xs font-bold flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-bolt"></i><span>Run Auto-Route Now (VRP)</span>
+                                </button>
+                            </div>
                         </div>
 
                         <!-- Manual Custom Schedule Builder -->
@@ -2182,18 +2211,67 @@
                     </div>
 
                     <div class="apple-card overflow-hidden">
-                        <div class="px-5 py-4 border-b border-hair flex items-center justify-between">
+                        <div class="px-5 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <div class="font-display text-sm font-bold text-main">New DF703 Sensors Waiting for Setup</div>
-                                <div class="text-xs text-sub">Assign newly installed physical bin sensors to a neighborhood in one click.</div>
+                                <div class="font-display text-sm font-bold text-main">Guided Device Onboarding &amp; Blacklist</div>
+                                <div class="text-xs text-sub">Unknown sensors arrive as Pending. Assign Bin Category &amp; Location to approve, or Reject to blacklist.</div>
                             </div>
-                            <button type="button" onclick="scanForNewSensor()" class="px-4 py-2 pill-btn-primary text-xs font-bold">Check for New Sensors</button>
+                            <button type="button" onclick="scanForNewSensor()" class="px-4 py-2 pill-btn-primary text-xs font-bold">Simulate New Sensor Uplink</button>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="clean-table">
-                                <thead><tr><th>Sensor IMEI</th><th>RSRP Signal</th><th>Area</th><th>Setup</th></tr></thead>
+                                <thead><tr><th>Sensor IMEI</th><th>RSRP Signal</th><th>Area</th><th>Onboarding Action</th></tr></thead>
                                 <tbody id="pendingDevicesBody"></tbody>
                             </table>
+                        </div>
+                        <div id="blacklistedDevicesWrap" class="hidden px-5 py-3 border-t border-hair text-xs flex flex-wrap items-center gap-2">
+                            <span class="font-bold text-rose-500">Blacklisted IMEIs:</span>
+                            <div id="blacklistedDevicesChipRow" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+                    </div>
+
+                    <!-- Guided Onboarding Modal -->
+                    <div id="onboardingModal" class="hidden fixed inset-0 z-[9999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+                        <div class="apple-card w-full max-w-lg p-6 space-y-4 shadow-2xl">
+                            <div class="flex items-center justify-between border-b border-hair pb-3">
+                                <div>
+                                    <span class="px-2 py-0.5 rounded-full bg-[#06B6D4]/15 text-[#06B6D4] text-[10px] font-bold">Guided Device Review</span>
+                                    <h3 class="font-display text-base font-bold text-main mt-1">Onboard DF703 Sensor</h3>
+                                </div>
+                                <button type="button" onclick="closeOnboardingModal()" class="w-8 h-8 pill-btn-soft flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                            <div class="space-y-3 text-xs">
+                                <div class="soft-well p-3 flex items-center justify-between">
+                                    <span class="text-sub font-semibold">1. Device IMEI (Read-Only)</span>
+                                    <strong id="onbImeiLbl" class="font-mono text-main">--</strong>
+                                </div>
+                                <div>
+                                    <label for="onbCategorySelect" class="block text-sub font-semibold mb-1">2. Bin Category (Height Calibration &amp; Offline Limit)</label>
+                                    <select id="onbCategorySelect" class="apple-input w-full px-3 py-2 text-xs font-semibold"></select>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label for="onbBinName" class="block text-sub font-semibold mb-1">3. Bin Label / Name</label>
+                                        <input id="onbBinName" type="text" class="apple-input w-full px-3 py-2 text-xs" placeholder="e.g. Gate 3 Bin">
+                                    </div>
+                                    <div>
+                                        <label for="onbStreet" class="block text-sub font-semibold mb-1">Street / Sector</label>
+                                        <input id="onbStreet" type="text" class="apple-input w-full px-3 py-2 text-xs" placeholder="e.g. Central Spine">
+                                    </div>
+                                    <div>
+                                        <label for="onbLat" class="block text-sub font-semibold mb-1">Map Lat</label>
+                                        <input id="onbLat" type="number" step="0.0001" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                                    </div>
+                                    <div>
+                                        <label for="onbLng" class="block text-sub font-semibold mb-1">Map Lng</label>
+                                        <input id="onbLng" type="number" step="0.0001" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 pt-2 border-t border-hair">
+                                <button type="button" onclick="submitRejectBlacklistDevice()" class="px-4 py-2 pill-btn-soft text-xs font-bold text-rose-500">Reject &amp; Blacklist</button>
+                                <button type="button" onclick="submitApproveOnboardDevice()" class="px-5 py-2 pill-btn-primary text-xs font-bold">Approve &amp; Add to Fleet</button>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -2529,6 +2607,100 @@
                     <!-- OWASP Top 10 Live Controls -->
                     <div id="owaspControlsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
 
+                    <!-- TOTP 2FA, Notification Channel Opt-In & Encrypted Integrations -->
+                    <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                        <div id="my2faAndNotifCard" class="xl:col-span-5 apple-card p-6 space-y-4 text-xs">
+                            <div>
+                                <span class="px-2 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] text-[10px] font-bold">Account Security &amp; Alerts</span>
+                                <h3 class="font-display text-base font-bold text-main mt-1">TOTP 2FA &amp; Notification Opt-In</h3>
+                            </div>
+                            <div class="soft-well p-3.5 space-y-2.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-bold text-main">Two-Factor Auth (TOTP 2FA)</span>
+                                    <span id="my2faStatusBadge" class="px-2 py-0.5 rounded-full soft-well text-sub font-bold text-[10px]">Disabled</span>
+                                </div>
+                                <div id="my2faSetupBox" class="hidden space-y-2 pt-1">
+                                    <div class="text-[11px] text-sub">Secret Key: <code id="my2faSecretLbl" class="font-mono text-main select-all"></code></div>
+                                    <div class="flex items-center gap-2">
+                                        <input id="my2faVerifyCode" type="text" maxlength="6" placeholder="Enter 6-digit code" class="apple-input flex-1 px-2.5 py-1.5 text-xs font-mono">
+                                        <button type="button" onclick="verifyEnableTotp2fa()" class="px-3 py-1.5 pill-btn-primary text-xs font-bold">Verify &amp; Enable</button>
+                                    </div>
+                                    <div id="my2faRecoveryBox" class="hidden text-[10.5px] text-emerald-500 font-mono"></div>
+                                </div>
+                                <div class="flex gap-2">
+                                    <button type="button" id="btnSetup2fa" onclick="setupTotp2fa()" class="px-3 py-1.5 pill-btn-soft font-bold text-main">Setup 2FA</button>
+                                    <button type="button" id="btnDisable2fa" onclick="disableTotp2fa()" class="hidden px-3 py-1.5 pill-btn-soft font-bold text-rose-500">Disable 2FA</button>
+                                </div>
+                            </div>
+
+                            <div class="soft-well p-3.5 space-y-2">
+                                <div class="font-bold text-main">My Notification Channels (Opt-In)</div>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <label class="flex items-center gap-1.5"><input id="optInApp" type="checkbox" checked class="accent-[#8B5CF6]"><span>In-App Bell</span></label>
+                                    <label class="flex items-center gap-1.5"><input id="optEmail" type="checkbox" class="accent-[#8B5CF6]"><span>Email (SMTP)</span></label>
+                                    <label class="flex items-center gap-1.5"><input id="optSms" type="checkbox" class="accent-[#8B5CF6]"><span>SMS (SMSMisr)</span></label>
+                                    <label class="flex items-center gap-1.5"><input id="optWhatsapp" type="checkbox" class="accent-[#8B5CF6]"><span>WhatsApp</span></label>
+                                </div>
+                                <div class="flex gap-2 pt-1">
+                                    <input id="optPhoneInput" type="tel" placeholder="+2010xxxxxxxx" class="apple-input flex-1 px-2.5 py-1.5 text-xs">
+                                    <button type="button" onclick="saveUserNotifPrefs()" class="px-3 py-1.5 pill-btn-primary text-xs font-bold">Save</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="adminIntegrationsCard" class="xl:col-span-7 apple-card p-6 space-y-3 text-xs">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">AES-256-GCM Encrypted • Write-Only</span>
+                                    <h3 class="font-display text-base font-bold text-main mt-1">AI Provider, Messaging &amp; Carrier IP Allowlist</h3>
+                                </div>
+                                <button type="button" onclick="saveAdminIntegrations()" class="px-4 py-2 pill-btn-primary text-xs font-bold">Save Integrations</button>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                <div>
+                                    <label for="intAiMode" class="block text-sub font-semibold mb-1">AI Assistant Mode</label>
+                                    <select id="intAiMode" class="apple-input w-full px-2.5 py-2 text-xs font-semibold">
+                                        <option value="disabled">Disabled (Offline Fallback)</option>
+                                        <option value="cloud_openai">Cloud LLM (OpenAI-Compatible)</option>
+                                        <option value="onprem_local">On-Premise Local LLM</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="intAiEndpoint" class="block text-sub font-semibold mb-1">LLM Endpoint URL</label>
+                                    <input id="intAiEndpoint" type="url" placeholder="https://api.openai.com/v1/chat/completions" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                                <div>
+                                    <label for="intAiKey" class="block text-sub font-semibold mb-1">AI API Key (Write-Only)</label>
+                                    <input id="intAiKey" type="password" placeholder="sk-... (optional for local)" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                <div>
+                                    <label for="intAiModel" class="block text-sub font-semibold mb-1">Model &amp; Daily Cap</label>
+                                    <input id="intAiModel" type="text" value="gpt-4o-mini" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                                <div>
+                                    <label for="intSmsUser" class="block text-sub font-semibold mb-1">SMSMisr User / Sender</label>
+                                    <input id="intSmsUser" type="text" placeholder="SMSMisr username" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                                <div>
+                                    <label for="intWaPhoneId" class="block text-sub font-semibold mb-1">Meta WhatsApp Phone ID</label>
+                                    <input id="intWaPhoneId" type="text" placeholder="Phone Number ID" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label for="intSmtpHost" class="block text-sub font-semibold mb-1">SMTP Host (Email)</label>
+                                    <input id="intSmtpHost" type="text" placeholder="smtp.domain.com" class="apple-input w-full px-2.5 py-2 text-xs">
+                                </div>
+                                <div>
+                                    <label for="intTcpAllowIps" class="block text-sub font-semibold mb-1">TCP Sensor Carrier / APN IP Allowlist</label>
+                                    <input id="intTcpAllowIps" type="text" placeholder="e.g. 41.32., 197.50. (empty = allow all)" class="apple-input w-full px-2.5 py-2 text-xs font-mono">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- User Approval Queue & Privileges -->
                     <div class="apple-card overflow-hidden">
                         <div class="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-2">
@@ -2735,10 +2907,51 @@
                 drv_comp_title: 'تتبع حركة السائق والالتزام بالطريق المحدد', drv_corridor_lbl: 'البعد عن المسار', drv_plan_act: 'المخطط مقابل الفعلي', drv_impact: 'تأثير الوقود',
                 drv_next_stop: 'المحطة القادمة في المسار', drv_mark_emptied: 'تم التفريغ', drv_skip_stop: 'تخطي المحطة', drv_story_title: 'سجل حركة السائق المباشر', drv_story_sub: 'توثيق لحظي للمسار',
                 export_csv_btn: 'تصدير سجل 3 شهور (Excel CSV)'
+            },
+            fr: {
+                boot_step_1: 'Préparation des cartes intelligentes multi-locataires et sécurité OWASP...',
+                auth_badge: 'GESTION DES DÉCHETS INTELLIGENTE • MULTI-TENANT',
+                auth_sub: 'Opérations de collecte et flotte isolées par site',
+                auth_hero_1: 'Collecte Intelligente.', auth_hero_2: 'Zéro Incertitude.',
+                auth_hero_desc: 'Supervision multi-tenant sécurisée OWASP, suivi GPS en direct des chauffeurs et respect d’itinéraire, alertes incendie/basculement et rapports exécutifs.',
+                auth_f1_t: 'OWASP & Isolation', auth_f1_d: 'Séparation stricte des données par site, RBAC granulaire et journal d’audit.',
+                auth_f2_t: 'Suivi GPS & Conformité', auth_f2_d: 'Suivez les camions en direct et détectez tout écart hors itinéraire.',
+                auth_f3_t: 'Rapports & Sauvegardes', auth_f3_d: 'Tendances de remplissage en direct, assistant IA et sauvegardes locales.',
+                auth_portal_lbl: 'Portail Sécurisé OWASP Multi-Tenant', auth_title: 'Bon retour.',
+                auth_hint: 'Connectez-vous à votre espace isolé.',
+                lbl_workspace: 'Résidence / Site', lbl_role: 'Rôle d’accès', lbl_email: 'Adresse e-mail', lbl_pass: 'Mot de passe',
+                auth_btn: 'Accéder à l’espace', auth_quick: 'Profils de démonstration vérifiés (RBAC)',
+                why_log_btn: 'Journal d’activité', why_log_title: 'Décisions de la plateforme',
+                nav_dashboard: 'Vue d’ensemble', nav_alerts: 'Alertes Sécurité', nav_bins: 'Bacs Intelligents', nav_routes: 'Itinéraires IA',
+                nav_drivers: 'Flotte & Chauffeurs', nav_analytics: 'Rapports', nav_schedules: 'Planifications', nav_api: 'Capteur DF703 & API', nav_enterprise: 'Cloud & SLA', nav_security: 'OWASP, 2FA & Backups', nav_settings: 'Préférences Admin',
+                search_ph: 'Chercher bac, rue ou chauffeur...',
+                qs_1_t: 'Surveiller les bacs', qs_1_d: 'Vert = normal, Ambre = remplissage, Rouge = plein/chaleur, Violet = incliné.',
+                qs_2_t: 'Planifier et expédier', qs_2_d: 'Cliquez sur « Envoyer camion » pour optimiser la boucle et l’assigner.',
+                qs_3_t: 'Suivre le chauffeur en direct', qs_3_d: 'Suivi GPS temps réel sur la carte avec alerte automatique hors trajet.',
+                qs_hide: 'Masquer le guide',
+                kpi_monitored: 'Bacs surveillés', kpi_bins: 'Signal 4G', kpi_full: 'Pleins & Prêts', kpi_safety: 'Alertes Sécurité', kpi_fleet: 'Flotte & Trajet',
+                kpi_connected: 'Connecté', kpi_filled_lbl: 'rempli', kpi_heat_word: 'Chaleur', kpi_tilt_word: 'Incliné', kpi_watch_live: 'Voir en direct',
+                urgent_see_btn: 'Voir détails', urgent_send_btn: 'Envoyer le camion',
+                f_all: 'Tous', f_full: 'Pleins', f_mid: 'Moyens', f_low: 'Bas', f_batt: 'Batterie',
+                map_trucks: 'Camions', map_street: 'Carte HD', map_sat: 'Satellite', map_list: 'Liste', legend_truck: 'Camion en direct',
+                insp_title: 'Détails du bac', insp_empty: 'Cliquez sur un bac sur la carte pour voir son état détaillé.',
+                insp_fill: 'Remplissage', insp_temp: 'Température', insp_pos: 'Position', insp_sig: 'Signal / Batt',
+                insp_why: 'Diagnostic & Action', insp_check_btn: 'Vérifier', insp_dispatch_btn: 'Expédier collecte',
+                queue_title: 'Bacs prioritaires', queue_hint: 'Cliquer pour voir', customize_btn: 'Personnaliser',
+                ov_rep_title: 'Rapports d’exploitation & flotte', ov_export_csv: 'Exporter CSV', ov_open_reports: 'Rapports complets →',
+                ov_fleet_title: 'Chauffeurs & respect d’itinéraire', ov_fleet_sub: 'Suivi en temps réel du respect du corridor routier assigné.',
+                ov_open_fleet: 'Ouvrir carte flotte', ov_area_title: 'Remplissage moyen par secteur', ov_area_sub: 'Les rues les plus pleines apparaissent en premier.',
+                ov_trend_title: 'Tendance de remplissage du site', ov_donut_title: 'Répartition des bacs', ov_donut_sub: 'Bas (<40%), Moyen (40–79%), Plein (≥ seuil)',
+                th_driver: 'Chauffeur & Camion', th_route_status: 'Conformité trajet', th_deviation: 'Écart', th_stops: 'Arrêts', th_compliance: 'Score',
+                drv_share_gps: 'Partager mon GPS', drv_stop_gps: 'Arrêter GPS', drv_sim_drive: 'Simuler trajet conforme', drv_test_offroute: 'Tester hors trajet',
+                drv_comp_title: 'GPS Chauffeur & Conformité d’itinéraire', drv_corridor_lbl: 'Écart corridor', drv_plan_act: 'Prévu vs Parcouru', drv_impact: 'Impact carburant',
+                drv_next_stop: 'Prochain arrêt', drv_mark_emptied: 'Marquer vidé', drv_skip_stop: 'Ignorer arrêt', drv_story_title: 'Journal de trajet en direct', drv_story_sub: 'Suivi temps réel',
+                export_csv_btn: 'Exporter historique 3 mois (CSV)'
             }
         };
 
-        let bins = [], liveDf703Packets = [], map = null, routeMap = null, drvMap = null, adminLocMap = null;
+        let bins = [], liveDf703Packets = [], alarmsHistory = [], blacklistedImeis = [], binCategories = [], pending2faChallengeToken = null, liveWs = null, wsReconnectTimer = null;
+        let map = null, routeMap = null, drvMap = null, adminLocMap = null;
         let markersLayer = null, overviewFleetLayer = null, routeOverlay = null, driverOverlay = null, adminLocOverlay = null;
         let showOverviewFleet = true, ovTrendChart = null, ovFillDonutChart = null;
         let activeFilter = 'all', currentMapStyle = 'auto', currentRegion = 'cairo', currentLang = 'en', isListView = false;
@@ -3066,6 +3279,10 @@
                 }
                 if (Array.isArray(data.schedules)) schedules = data.schedules;
                 if (Array.isArray(data.pendingDevices)) pendingDevices = data.pendingDevices;
+                if (Array.isArray(data.blacklistedImeis)) blacklistedImeis = data.blacklistedImeis;
+                if (Array.isArray(data.categories)) binCategories = data.categories;
+                if (Array.isArray(data.alarmsHistory)) alarmsHistory = data.alarmsHistory;
+                connectTenantWebSocket();
 
                 activeRouteStops = [];
                 activeRouteCoords = [];
@@ -3782,6 +3999,47 @@
         }
         function dispatchInspectedBin() { switchTab('routes'); generateOptimizedRoute('alarm_first'); }
 
+        function connectTenantWebSocket() {
+            try {
+                if (liveWs && liveWs.readyState <= 1) liveWs.close();
+                if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+                const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const q = `tenantId=${encodeURIComponent(currentTenant)}${authSessionToken ? '&token=' + encodeURIComponent(authSessionToken) : ''}`;
+                liveWs = new WebSocket(`${proto}//${location.host}/ws?${q}`);
+                liveWs.onmessage = (ev) => {
+                    try {
+                        const msg = JSON.parse(ev.data);
+                        if (msg.tenantId && msg.tenantId !== currentTenant) return;
+                        if (msg.type === 'driver_gps' && msg.data?.state) {
+                            driverStatesMap[msg.data.driverId] = msg.data.state;
+                            renderDriverCards();
+                            updateOverviewFleetKpi();
+                            renderOverviewFleetLayer();
+                            if (msg.data.overviewReport) renderOverviewReporting(msg.data.overviewReport);
+                            if (drvMap && activeDriver?.id === msg.data.driverId && !simTimer && gpsWatchId === null) {
+                                updateDriverComplianceUiFromState(msg.data.state);
+                                renderDriverRoute();
+                            }
+                        } else if (msg.type === 'df703_packet' || msg.type === 'alarm_event' || msg.type === 'auto_route' || msg.type === 'device_onboarding') {
+                            pollLiveBackendSync(false);
+                        }
+                    } catch (e) {}
+                };
+                liveWs.onclose = () => {
+                    wsReconnectTimer = setTimeout(() => { if (activeUser) connectTenantWebSocket(); }, 5000);
+                };
+            } catch (e) {}
+        }
+
+        async function testMultiChannelAlerts() {
+            try {
+                const res = await apiFetch('/api/notifications/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Test failed', 'error');
+                showToast(`Dispatched test to ${(d.logs || []).length} opted-in channel log(s)`, 'success');
+            } catch (e) {}
+        }
+
         function renderAlertsCenter() {
             const s = getScopedBins();
             const fires = s.filter(isBinFire);
@@ -3819,6 +4077,19 @@
                 makeGroup(`Tilted (>= ${settings.tiltDeg}°)`, 'Triggered when bin leans past your safe upright tilt angle.', 'bg-[#8B5CF6]/15 text-[#A78BFA]', 'fa-solid fa-person-falling-burst', tilts, b => `Tilted ${b.angle}° • Fill ${b.fill}%`) +
                 makeGroup(`Full & Ready (>= ${settings.fullThreshold}%)`, 'Scheduled automatically onto next driver pickup loop.', 'bg-amber-500/15 text-amber-500', 'fa-solid fa-fill-drip', fulls, b => `Fill level ${b.fill}%`) +
                 makeGroup(`Low Battery (< ${settings.lowBattThreshold}%)`, 'Sensors needing maintenance battery swap soon.', 'bg-[#06B6D4]/15 text-[#06B6D4]', 'fa-solid fa-battery-quarter', batts, b => `Battery: ${batteryText(b)}`);
+
+            const lcBody = document.getElementById('alarmsLifecycleBody');
+            if (lcBody) {
+                lcBody.innerHTML = alarmsHistory.length ? alarmsHistory.slice(0, 25).map(a => `<tr>
+                    <td class="font-bold text-main">${escapeHtml(a.binCode || a.binName)}</td>
+                    <td class="uppercase font-mono text-[11px] font-bold">${escapeHtml(a.type)}</td>
+                    <td class="text-xs text-sub">${escapeHtml(a.message)}</td>
+                    <td>${a.status === 'open'
+                        ? '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">OPEN</span>'
+                        : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">AUTO-RESOLVED</span>'}</td>
+                    <td class="text-[11px] text-dim">${new Date(a.openedAt).toLocaleTimeString()}${a.resolvedAt ? ' → ' + new Date(a.resolvedAt).toLocaleTimeString() : ''}</td>
+                </tr>`).join('') : '<tr><td colspan="5" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>';
+            }
         }
 
         function refreshMetricsAndLists() {
@@ -5375,7 +5646,7 @@
             if (show) document.getElementById('aiChatInput')?.focus();
         }
 
-        function appendChatBubble(sender, text, actions = [], isUser = false) {
+        function appendChatBubble(sender, text, actions = [], isUser = false, proposedAction = null) {
             const box = document.getElementById('aiChatMessages');
             if (!box) return;
             const div = document.createElement('div');
@@ -5392,9 +5663,38 @@
                     return `<button type="button" onclick="switchTab('${escapeHtml(a.target)}'); toggleAiChatDrawer(false);" class="px-2.5 py-1 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] text-[10.5px] font-bold hover:opacity-80">${escapeHtml(a.label)}</button>`;
                 }).join('') + `</div>`;
             }
+            if (!isUser && proposedAction) {
+                window._pendingAiProposedAction = proposedAction;
+                html += `<div class="mt-2.5 p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2">
+                    <div class="font-bold text-amber-500 text-[11px]"><i class="fa-solid fa-shield-check me-1"></i>${escapeHtml(proposedAction.title)}</div>
+                    <div class="text-[11px] text-sub">${escapeHtml(proposedAction.summary)}</div>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="confirmAiProposedAction()" class="px-3 py-1 rounded-full bg-emerald-500 text-white text-[10.5px] font-bold">Confirm &amp; Execute</button>
+                        <button type="button" onclick="this.closest('div.border').remove()" class="px-3 py-1 rounded-full soft-well text-sub text-[10.5px] font-semibold">Cancel</button>
+                    </div>
+                </div>`;
+            }
             div.innerHTML = html;
             box.appendChild(div);
             box.scrollTop = box.scrollHeight;
+        }
+
+        async function confirmAiProposedAction() {
+            const act = window._pendingAiProposedAction;
+            if (!act) return;
+            try {
+                const res = await apiFetch('/api/chat/execute-action', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: act })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Action denied', 'error');
+                showToast('Guided AI action executed cleanly', 'success');
+                appendChatBubble('TMG AI Assistant', `Action executed: ${JSON.stringify(d.results || d)}`, [], false);
+                pollLiveBackendSync(false);
+            } catch (e) {
+                showToast('Failed to execute AI action', 'error');
+            }
         }
 
         async function sendAiChatPrompt(text) {
@@ -5411,13 +5711,128 @@
                     appendChatBubble('TMG AI Assistant', data.error || 'Please sign in first to query live operations.', [], false);
                     return;
                 }
-                appendChatBubble('TMG AI Assistant', data.reply, data.actions || [], false);
+                const lbl = data.aiMeta?.mode && !data.aiMeta.mode.includes('fallback') ? `TMG AI (${data.aiMeta.model || data.aiMeta.mode})` : 'TMG AI Assistant';
+                appendChatBubble(lbl, data.reply, data.actions || [], false, data.proposedAction || null);
             } catch (e) {
                 appendChatBubble('TMG AI Assistant', 'Connection error querying live operations.', [], false);
             }
         }
 
+        async function setupTotp2fa() {
+            try {
+                const res = await apiFetch('/api/auth/2fa/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to setup 2FA', 'error');
+                document.getElementById('my2faSecretLbl').innerText = d.secret;
+                document.getElementById('my2faSetupBox').classList.remove('hidden');
+            } catch (e) {}
+        }
+        async function verifyEnableTotp2fa() {
+            const code = document.getElementById('my2faVerifyCode')?.value?.trim();
+            try {
+                const res = await apiFetch('/api/auth/2fa/enable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Invalid 6-digit code', 'error');
+                document.getElementById('my2faStatusBadge').innerText = 'Enabled (TOTP)';
+                document.getElementById('my2faStatusBadge').className = 'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold text-[10px]';
+                document.getElementById('my2faRecoveryBox').innerText = `Recovery codes: ${(d.recoveryCodes || []).join('  ')}`;
+                document.getElementById('my2faRecoveryBox').classList.remove('hidden');
+                document.getElementById('btnDisable2fa').classList.remove('hidden');
+                showToast('2FA enabled — save your recovery codes!', 'success');
+            } catch (e) {}
+        }
+        async function disableTotp2fa() {
+            try {
+                const res = await apiFetch('/api/auth/2fa/disable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                if (!res.ok) return;
+                document.getElementById('my2faStatusBadge').innerText = 'Disabled';
+                document.getElementById('my2faStatusBadge').className = 'px-2 py-0.5 rounded-full soft-well text-sub font-bold text-[10px]';
+                document.getElementById('my2faSetupBox').classList.add('hidden');
+                document.getElementById('btnDisable2fa').classList.add('hidden');
+                showToast('TOTP 2FA disabled', 'info');
+            } catch (e) {}
+        }
+        async function saveUserNotifPrefs() {
+            try {
+                const res = await apiFetch('/api/user/notification-prefs', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        inApp: document.getElementById('optInApp')?.checked !== false,
+                        email: Boolean(document.getElementById('optEmail')?.checked),
+                        sms: Boolean(document.getElementById('optSms')?.checked),
+                        whatsapp: Boolean(document.getElementById('optWhatsapp')?.checked),
+                        phone: document.getElementById('optPhoneInput')?.value?.trim() || ''
+                    })
+                });
+                if (res.ok) showToast('Saved your notification channel opt-in settings', 'success');
+            } catch (e) {}
+        }
+        async function loadIntegrationsAdmin() {
+            try {
+                const res = await apiFetch('/api/admin/integrations');
+                if (!res.ok) return;
+                const d = await res.json();
+                if (d.ai) {
+                    if (document.getElementById('intAiMode')) document.getElementById('intAiMode').value = d.ai.mode || 'disabled';
+                    if (document.getElementById('intAiEndpoint')) document.getElementById('intAiEndpoint').value = d.ai.endpoint || '';
+                    if (document.getElementById('intAiModel')) document.getElementById('intAiModel').value = d.ai.model || 'gpt-4o-mini';
+                    if (document.getElementById('intAiKey') && d.ai.keyConfigured) document.getElementById('intAiKey').placeholder = '•••••••• (encrypted)';
+                }
+                if (d.smsmisr && document.getElementById('intSmsUser')) document.getElementById('intSmsUser').value = d.smsmisr.username || '';
+                if (d.whatsapp && document.getElementById('intWaPhoneId')) document.getElementById('intWaPhoneId').value = d.whatsapp.phoneNumberId || '';
+                if (d.smtp && document.getElementById('intSmtpHost')) document.getElementById('intSmtpHost').value = d.smtp.host || '';
+                if (document.getElementById('intTcpAllowIps')) document.getElementById('intTcpAllowIps').value = d.tcpAllowedIps || '';
+            } catch (e) {}
+        }
+        async function saveAdminIntegrations() {
+            try {
+                const payload = {
+                    ai: {
+                        mode: document.getElementById('intAiMode')?.value || 'disabled',
+                        endpoint: document.getElementById('intAiEndpoint')?.value?.trim() || '',
+                        model: document.getElementById('intAiModel')?.value?.trim() || 'gpt-4o-mini',
+                        apiKey: document.getElementById('intAiKey')?.value?.trim() || ''
+                    },
+                    smsmisr: { enabled: Boolean(document.getElementById('intSmsUser')?.value?.trim()), username: document.getElementById('intSmsUser')?.value?.trim() || '' },
+                    whatsapp: { enabled: Boolean(document.getElementById('intWaPhoneId')?.value?.trim()), phoneNumberId: document.getElementById('intWaPhoneId')?.value?.trim() || '' },
+                    smtp: { enabled: Boolean(document.getElementById('intSmtpHost')?.value?.trim()), host: document.getElementById('intSmtpHost')?.value?.trim() || '' },
+                    tcpAllowedIps: document.getElementById('intTcpAllowIps')?.value?.trim() || ''
+                };
+                const res = await apiFetch('/api/admin/integrations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                if (res.ok) showToast('Encrypted integrations saved cleanly', 'success');
+                else showToast('Requires Admin permission (prefs:write)', 'error');
+            } catch (e) {}
+        }
+        async function runAutoScheduleNow() {
+            try {
+                const res = await apiFetch('/api/schedules/run-now', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to run auto-scheduler', 'error');
+                const summary = (d.results || []).map(r => `${r.schedule}: ${r.status}`).join(' | ');
+                showToast(`Auto-Scheduler: ${summary || 'Checked'}`, 'success');
+                pollLiveBackendSync(false);
+            } catch (e) {}
+        }
+
         async function loadSecurityTabData() {
+            if (activeUser) {
+                const badge2fa = document.getElementById('my2faStatusBadge');
+                const disBtn = document.getElementById('btnDisable2fa');
+                if (badge2fa) {
+                    badge2fa.innerText = activeUser.totpEnabled ? 'Enabled (TOTP)' : 'Disabled';
+                    badge2fa.className = activeUser.totpEnabled
+                        ? 'px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-bold text-[10px]'
+                        : 'px-2 py-0.5 rounded-full soft-well text-sub font-bold text-[10px]';
+                }
+                if (disBtn) disBtn.classList.toggle('hidden', !activeUser.totpEnabled);
+                const np = activeUser.notificationPrefs || {};
+                if (document.getElementById('optInApp')) document.getElementById('optInApp').checked = np.inApp !== false;
+                if (document.getElementById('optEmail')) document.getElementById('optEmail').checked = Boolean(np.email);
+                if (document.getElementById('optSms')) document.getElementById('optSms').checked = Boolean(np.sms);
+                if (document.getElementById('optWhatsapp')) document.getElementById('optWhatsapp').checked = Boolean(np.whatsapp);
+                if (document.getElementById('optPhoneInput')) document.getElementById('optPhoneInput').value = np.phone || '';
+            }
+            loadIntegrationsAdmin();
             // 1. OWASP controls status
             try {
                 const secRes = await apiFetch('/api/admin/security-status');
@@ -5839,23 +6254,87 @@
         function copyApiKey() { navigator.clipboard?.writeText(document.getElementById('tenantApiKey').innerText); showToast('Sharing key copied', 'success'); }
 
         function renderPendingDevices() {
-            document.getElementById('pendingDevicesBody').innerHTML = pendingDevices.map((d, i) => `<tr>
-                <td class="font-bold text-main">#${d.serial}</td>
-                <td class="text-emerald-500 font-semibold">${d.signal}</td>
-                <td>${d.area}</td>
-                <td><button type="button" onclick="commissionDevice(${i})" class="px-3.5 py-1.5 pill-btn-primary text-xs font-bold">Connect to Map</button></td>
-            </tr>`).join('');
+            const tbody = document.getElementById('pendingDevicesBody');
+            if (tbody) {
+                tbody.innerHTML = pendingDevices.length ? pendingDevices.map((d, i) => `<tr>
+                    <td class="font-bold font-mono text-main">#${escapeHtml(d.serial)}</td>
+                    <td class="text-emerald-500 font-semibold">${escapeHtml(d.signal || 'Strong')}</td>
+                    <td>${escapeHtml(d.area || currentTenant)}</td>
+                    <td><button type="button" onclick="openOnboardingModal(${i})" class="px-3.5 py-1.5 pill-btn-primary text-xs font-bold">Review &amp; Onboard</button></td>
+                </tr>`).join('') : '<tr><td colspan="4" class="text-center text-dim py-4">No pending sensors awaiting onboarding.</td></tr>';
+            }
+            const blWrap = document.getElementById('blacklistedDevicesWrap');
+            const blRow = document.getElementById('blacklistedDevicesChipRow');
+            if (blWrap && blRow) {
+                blWrap.classList.toggle('hidden', !blacklistedImeis.length);
+                blRow.innerHTML = blacklistedImeis.map(s => `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 font-mono text-[10.5px] font-bold">${escapeHtml(s)}</span>`).join('');
+            }
         }
-        function commissionDevice(i) {
-            const dev = pendingDevices.splice(i, 1)[0];
+        let activeOnboardingSerial = null;
+        function openOnboardingModal(i) {
+            const dev = pendingDevices[i];
             if (!dev) return;
-            renderPendingDevices();
-            logPlatformStory('New Sensor Paired', `Connected sensor #${dev.serial.slice(-5)} in ${dev.area} directly onto live map.`);
-            showToast(`Sensor #${dev.serial.slice(-5)} added to map`, 'success');
+            activeOnboardingSerial = dev.serial;
+            document.getElementById('onbImeiLbl').innerText = dev.serial;
+            const catSel = document.getElementById('onbCategorySelect');
+            const cats = binCategories.length ? binCategories : [
+                { id: 'bin_660', name: 'Smart Curb Bin 660L', heightCm: 120, offlineMinutes: 30 },
+                { id: 'bin_1100', name: 'Commercial Container 1100L', heightCm: 140, offlineMinutes: 30 },
+                { id: 'bin_240', name: 'Street Litter Bin 240L', heightCm: 95, offlineMinutes: 45 },
+                { id: 'bin_compactor', name: 'Compactor 3000L', heightCm: 180, offlineMinutes: 20 }
+            ];
+            catSel.innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${c.heightCm}cm • offline ${c.offlineMinutes}m)</option>`).join('');
+            const cfg = getZoneCfg();
+            document.getElementById('onbBinName').value = `Sensor #${dev.serial.slice(-4)}`;
+            document.getElementById('onbStreet').value = cfg.streets?.[0]?.[2] || dev.area || 'Main Sector';
+            document.getElementById('onbLat').value = cfg.streets?.[0]?.[0] || 30.0955;
+            document.getElementById('onbLng').value = cfg.streets?.[0]?.[1] || 31.6480;
+            document.getElementById('onboardingModal')?.classList.remove('hidden');
+        }
+        function closeOnboardingModal() {
+            document.getElementById('onboardingModal')?.classList.add('hidden');
+            activeOnboardingSerial = null;
+        }
+        async function submitApproveOnboardDevice() {
+            if (!activeOnboardingSerial) return;
+            try {
+                const res = await apiFetch('/api/devices/pending/approve', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        serial: activeOnboardingSerial,
+                        categoryId: document.getElementById('onbCategorySelect')?.value || 'bin_660',
+                        name: document.getElementById('onbBinName')?.value?.trim(),
+                        street: document.getElementById('onbStreet')?.value?.trim(),
+                        lat: Number(document.getElementById('onbLat')?.value),
+                        lng: Number(document.getElementById('onbLng')?.value)
+                    })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Onboarding failed', 'error');
+                closeOnboardingModal();
+                showToast(`Onboarded ${d.bin.code} onto live fleet!`, 'success');
+                await loadTenantWorkspace(currentTenant);
+            } catch (e) {}
+        }
+        async function submitRejectBlacklistDevice() {
+            if (!activeOnboardingSerial) return;
+            try {
+                const res = await apiFetch('/api/devices/pending/reject', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ serial: activeOnboardingSerial, reason: 'Rejected by operator during onboarding' })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Reject failed', 'error');
+                pendingDevices = d.pendingDevices || [];
+                blacklistedImeis = d.blacklistedImeis || [];
+                closeOnboardingModal();
+                renderPendingDevices();
+                showToast('Device rejected & blacklisted', 'warning');
+            } catch (e) {}
         }
         function scanForNewSensor() {
-            pendingDevices.unshift({ serial: `8643760469${Math.floor(70000 + Math.random() * 9000)}`, signal: 'Strong (-72 dBm)', area: 'Madinaty' });
-            renderPendingDevices(); showToast('Found 1 new DF703 sensor ready to connect', 'info');
+            pendingDevices.unshift({ serial: `8643760469${Math.floor(70000 + Math.random() * 9000)}`, signal: 'Strong (-72 dBm)', area: TENANTS[currentTenant]?.sub || 'Active Site' });
+            renderPendingDevices(); showToast('Found 1 new DF703 sensor ready for onboarding', 'info');
         }
 
         // ==========================================
@@ -6329,18 +6808,21 @@
         }
 
         function toggleLanguage() {
-            currentLang = currentLang === 'en' ? 'ar' : 'en';
+            const order = ['en', 'ar', 'fr'];
+            currentLang = order[(order.indexOf(currentLang) + 1) % order.length];
+            const nextLang = order[(order.indexOf(currentLang) + 1) % order.length];
+            const nextLbl = nextLang === 'ar' ? 'العربية' : nextLang === 'fr' ? 'Français' : 'English';
             document.documentElement.lang = currentLang;
             document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
-            document.getElementById('sidebarLangLbl').innerText = currentLang === 'en' ? 'العربية' : 'English';
-            document.getElementById('authLangBtn').innerText = currentLang === 'en' ? 'العربية' : 'English';
+            document.getElementById('sidebarLangLbl').innerText = nextLbl;
+            document.getElementById('authLangBtn').innerText = nextLbl;
             document.querySelectorAll('[data-i18n]').forEach(el => {
                 const k = el.getAttribute('data-i18n');
-                if (I18N[currentLang][k]) el.innerText = I18N[currentLang][k];
+                if (I18N[currentLang]?.[k]) el.innerText = I18N[currentLang][k];
             });
             document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
                 const k = el.getAttribute('data-i18n-placeholder');
-                if (I18N[currentLang][k]) el.placeholder = I18N[currentLang][k];
+                if (I18N[currentLang]?.[k]) el.placeholder = I18N[currentLang][k];
             });
             document.querySelectorAll('input[type="range"].parot-slider').forEach(syncSliderVars);
             refreshMetricsAndLists();
@@ -6410,6 +6892,23 @@
                 }
                 err.classList.add('hidden');
                 try {
+                    if (pending2faChallengeToken) {
+                        const res2 = await fetch('/api/auth/login/verify-2fa', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ challengeToken: pending2faChallengeToken, code: document.getElementById('login2faCode')?.value?.trim() || '' })
+                        });
+                        const d2 = await res2.json();
+                        if (!res2.ok || !d2.ok) {
+                            err.innerText = d2.error || 'Invalid 2FA code';
+                            err.classList.remove('hidden');
+                            return;
+                        }
+                        pending2faChallengeToken = null;
+                        document.getElementById('auth2faChallengeBox')?.classList.add('hidden');
+                        authSessionToken = d2.token;
+                        enterWorkspace(d2.user?.tenantId || document.getElementById('loginTenantSelect')?.value || 'tmg', d2.user.role, d2.user.email, d2.user);
+                        return;
+                    }
                     const res = await fetch('/api/auth/login', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
@@ -6419,6 +6918,13 @@
                         })
                     });
                     const data = await res.json();
+                    if (data?.requires2fa && data.challengeToken) {
+                        pending2faChallengeToken = data.challengeToken;
+                        document.getElementById('auth2faChallengeBox')?.classList.remove('hidden');
+                        document.getElementById('login2faCode')?.focus();
+                        showToast('Enter your 6-digit TOTP authenticator code', 'info');
+                        return;
+                    }
                     if (!res.ok || !data.ok) {
                         err.innerText = data.error || 'Authentication failed';
                         err.classList.remove('hidden');
