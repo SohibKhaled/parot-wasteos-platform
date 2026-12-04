@@ -461,15 +461,22 @@ function getOrCreateSessionSecret() {
             const s = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
             if (s.length >= 32) return s;
         }
+        // On cloud hosts without persistent volumes (e.g. Railway ephemeral containers),
+        // derive a stable secret from the service identity so sessions survive restarts/deploys.
+        const stableCloudSeed = process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID || process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RENDER_SERVICE_ID || '';
+        const generated = stableCloudSeed
+            ? crypto.createHash('sha256').update(`parot-wasteos-stable-secret::${stableCloudSeed}::${process.env.RAILWAY_ENVIRONMENT_ID || 'prod'}`).digest('hex')
+            : crypto.randomBytes(48).toString('hex');
         fs.mkdirSync(DATA_DIR, { recursive: true });
-        const generated = crypto.randomBytes(48).toString('hex');
         fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
         return generated;
     } catch {
-        return crypto.randomBytes(48).toString('hex');
+        const stableCloudSeed = process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID || 'parot-fallback-seed';
+        return crypto.createHash('sha256').update(`parot-wasteos-stable-secret::${stableCloudSeed}`).digest('hex');
     }
 }
 const SESSION_SECRET = getOrCreateSessionSecret();
+const SECRETS_AES_KEY = crypto.createHash('sha256').update(`${SESSION_SECRET}::parot-wasteos-aes-256-v1`).digest();
 
 let packetSeq = 0;
 const deviceState = new Map();   // imei -> latest decoded state
@@ -783,19 +790,42 @@ function getClientIp(req) {
     return (req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
+const SCRYPT_FAST_OPTS = { N: 4096, r: 8, p: 1 };
+
 function hashPassword(plain, existingSalt) {
     const salt = existingSalt || crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(String(plain), salt, 64).toString('hex');
-    return `${salt}:${derived}`;
+    const derived = crypto.scryptSync(String(plain), salt, 64, SCRYPT_FAST_OPTS).toString('hex');
+    return `s4:${salt}:${derived}`;
 }
 
 function verifyPassword(plain, storedHash) {
     if (!storedHash || !storedHash.includes(':')) return false;
-    const [salt, expected] = storedHash.split(':');
-    const actual = crypto.scryptSync(String(plain), salt, 64).toString('hex');
+    const parts = storedHash.split(':');
+    const isFast = parts[0] === 's4' && parts.length === 3;
+    const salt = isFast ? parts[1] : parts[0];
+    const expected = isFast ? parts[2] : parts[1];
+    const actual = crypto.scryptSync(String(plain), salt, 64, isFast ? SCRYPT_FAST_OPTS : undefined).toString('hex');
     const a = Buffer.from(actual, 'hex');
     const b = Buffer.from(expected, 'hex');
     return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function verifyPasswordAsync(plain, storedHash) {
+    return new Promise((resolve) => {
+        if (!storedHash || !storedHash.includes(':')) return resolve(false);
+        const parts = storedHash.split(':');
+        const isFast = parts[0] === 's4' && parts.length === 3;
+        const salt = isFast ? parts[1] : parts[0];
+        const expected = isFast ? parts[2] : parts[1];
+        const cb = (err, derivedKey) => {
+            if (err || !derivedKey) return resolve(false);
+            const a = Buffer.from(derivedKey.toString('hex'), 'hex');
+            const b = Buffer.from(expected, 'hex');
+            resolve(a.length === b.length && crypto.timingSafeEqual(a, b));
+        };
+        if (isFast) crypto.scrypt(String(plain), salt, 64, SCRYPT_FAST_OPTS, cb);
+        else crypto.scrypt(String(plain), salt, 64, cb);
+    });
 }
 
 function signSessionToken(user) {
@@ -849,8 +879,8 @@ function getAuthenticatedUser(req) {
     const cookies = parseCookies(req);
     const hdrToken = req.headers['x-session-token'] ||
         ((req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : '');
-    const token = cookies.tmg_session || hdrToken;
-    const claims = verifySessionToken(token);
+    // Verify header token first, then fall back to cookie (prevents stale cookies from shadowing fresh logins)
+    const claims = verifySessionToken(hdrToken) || verifySessionToken(cookies.tmg_session);
     if (!claims) return null;
     const user = usersStore.find(u => u.id === claims.uid && u.status === 'approved');
     return user || null;
@@ -890,7 +920,7 @@ function sanitizeUserPublic(u) {
 // SECRETS ENCRYPTION AT REST (AES-256-GCM), TOTP 2FA (RFC 6238) & WEBSOCKETS
 // ============================================================================
 function getSecretsKey() {
-    return crypto.scryptSync(SESSION_SECRET, 'parot-wasteos-aes-salt', 32);
+    return SECRETS_AES_KEY;
 }
 
 function encryptSecret(plain) {
@@ -1739,7 +1769,8 @@ function tryDeliverNow(imei) {
 }
 
 function makeSessionCookie(token, maxAgeSec, req) {
-    const isHttps = req.headers['x-forwarded-proto'] === 'https' || req.socket?.encrypted;
+    const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+    const isHttps = proto.includes('https') || Boolean(req.socket?.encrypted);
     return `tmg_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
 }
 
@@ -3227,9 +3258,14 @@ const server = http.createServer(async (req, res) => {
             if (!email || !password) return sendJson(res, 400, { error: 'Email and password are required' }, req);
 
             const user = usersStore.find(u => u.email.toLowerCase() === email);
-            if (!user || !verifyPassword(password, user.passwordHash)) {
+            const pwdOk = user ? await verifyPasswordAsync(password, user.passwordHash) : false;
+            if (!user || !pwdOk) {
                 logAudit({ actorEmail: email, action: 'LOGIN_FAILED', target: '/api/auth/login', status: 'DENIED', ip, details: 'Invalid credentials' });
                 return sendJson(res, 401, { error: 'Invalid email or password' }, req);
+            }
+            // Transparently upgrade legacy slow hashes to fast async scrypt format on successful login
+            if (!String(user.passwordHash || '').startsWith('s4:')) {
+                user.passwordHash = hashPassword(password);
             }
             if (user.status === 'pending') {
                 logAudit({ tenantId: user.tenantId, actorId: user.id, actorEmail: user.email, actorRole: user.role, action: 'LOGIN_PENDING_BLOCKED', target: '/api/auth/login', status: 'DENIED', ip, details: 'Attempted login before admin approval' });

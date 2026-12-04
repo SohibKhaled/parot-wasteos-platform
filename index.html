@@ -3495,6 +3495,19 @@
         ];
         let activityStories = [];
 
+        function saveClientSessionToken(tok) {
+            authSessionToken = tok || null;
+            try {
+                if (tok) localStorage.setItem('parot_session_token', tok);
+                else localStorage.removeItem('parot_session_token');
+            } catch (e) {}
+        }
+
+        try {
+            const storedTok = localStorage.getItem('parot_session_token');
+            if (storedTok) authSessionToken = storedTok;
+        } catch (e) {}
+
         function apiFetch(url, options = {}) {
             const sep = url.includes('?') ? '&' : '?';
             const fullUrl = url.startsWith('/api/') && !url.includes('tenantId=')
@@ -3502,7 +3515,7 @@
                 : url;
             const headers = { ...(options.headers || {}), 'X-Tenant-Id': currentTenant };
             if (authSessionToken) headers['X-Session-Token'] = authSessionToken;
-            return fetch(fullUrl, { ...options, headers });
+            return fetch(fullUrl, { credentials: 'same-origin', ...options, headers });
         }
 
         function getZoneCfg(zoneKey) {
@@ -3708,25 +3721,33 @@
             });
         }
 
+        let authSignInCompleted = false;
+
         async function runBootSplashSequence() {
             const splash = document.getElementById('bootSplashOverlay');
             const authGate = document.getElementById('authGateOverlay');
             if (splash) splash.hidden = true;
             try {
-                const tRes = await fetch('/api/tenants');
-                if (tRes.ok) {
-                    const tData = await tRes.json();
-                    await refreshTenantSelectors(tData.tenants, true);
+                const sessHeaders = authSessionToken ? { 'X-Session-Token': authSessionToken } : {};
+                const [tRes, res] = await Promise.all([
+                    fetch('/api/tenants', { credentials: 'same-origin' }).catch(() => null),
+                    fetch('/api/auth/session', { credentials: 'same-origin', headers: sessHeaders }).catch(() => null)
+                ]);
+                if (tRes && tRes.ok) {
+                    const tData = await tRes.json().catch(() => null);
+                    if (tData?.tenants) await refreshTenantSelectors(tData.tenants, true);
                 }
-                const res = await fetch('/api/auth/session');
-                const data = res.ok ? await res.json() : null;
+                // Guard against race condition: if user already signed in while boot requests were in flight, never touch authGate!
+                if (authSignInCompleted || activeUser) return;
+                const data = res && res.ok ? await res.json().catch(() => null) : null;
+                if (authSignInCompleted || activeUser) return;
                 if (data?.authenticated && data.user) {
                     activeUser = data.user;
                     await enterWorkspace(data.user.tenantId || 'tmg', data.user.role, data.user.email, data.user);
                     return;
                 }
             } catch (e) {}
-            if (authGate) authGate.hidden = false;
+            if (!authSignInCompleted && !activeUser && authGate) authGate.hidden = false;
         }
 
         function hasUiPermission(perm) {
@@ -3843,11 +3864,14 @@
                     renderAdminLocMarkers();
                 }
                 if (data.overviewReport) renderOverviewReporting(data.overviewReport);
-                if (hasUiPermission('users:manage') || hasUiPermission('audit:read')) loadSecurityTabData();
+                if (hasUiPermission('users:manage') || hasUiPermission('audit:read')) {
+                    setTimeout(() => { loadSecurityTabData().catch(() => {}); }, 200);
+                }
             } catch (e) {}
         }
 
         async function enterWorkspace(tenantId, role, email, userObj) {
+            authSignInCompleted = true;
             if (userObj) activeUser = userObj;
             const resolvedTenant = userObj?.tenantId || tenantId || 'tmg';
             document.getElementById('activeUserEmailLbl').innerText = email;
@@ -3881,6 +3905,7 @@
             try {
                 const res = await fetch('/api/auth/demo-login', {
                     method: 'POST',
+                    credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ role, tenantId: t || 'tmg' })
                 });
@@ -3889,7 +3914,7 @@
                     if (err) { err.innerText = data.error || 'Demo login failed'; err.classList.remove('hidden'); }
                     return;
                 }
-                authSessionToken = data.token;
+                saveClientSessionToken(data.token);
                 if (err) err.classList.add('hidden');
                 await enterWorkspace(data.user.tenantId || t || 'tmg', data.user.role, data.user.email, data.user);
             } catch (e) {
@@ -3903,9 +3928,10 @@
                 navigator.geolocation?.clearWatch(gpsWatchId);
                 gpsWatchId = null;
             }
-            try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+            try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+            authSignInCompleted = false;
             activeUser = null;
-            authSessionToken = null;
+            saveClientSessionToken(null);
             document.getElementById('appWorkspaceRoot')?.setAttribute('inert', '');
             showOverlayWithFade(document.getElementById('authGateOverlay'));
         }
@@ -7924,10 +7950,16 @@
                     return;
                 }
                 err.classList.add('hidden');
+                const submitBtn = form.querySelector('button[type="submit"]');
+                const origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin me-2"></i><span>${currentLang === 'ar' ? 'جاري الدخول...' : 'Signing in...'}</span>`;
+                }
                 try {
                     if (pending2faChallengeToken) {
                         const res2 = await fetch('/api/auth/login/verify-2fa', {
-                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ challengeToken: pending2faChallengeToken, code: document.getElementById('login2faCode')?.value?.trim() || '' })
                         });
                         const d2 = await res2.json();
@@ -7938,12 +7970,13 @@
                         }
                         pending2faChallengeToken = null;
                         document.getElementById('auth2faChallengeBox')?.classList.add('hidden');
-                        authSessionToken = d2.token;
-                        enterWorkspace(d2.user?.tenantId || document.getElementById('loginTenantSelect')?.value || 'tmg', d2.user.role, d2.user.email, d2.user);
+                        saveClientSessionToken(d2.token);
+                        await enterWorkspace(d2.user?.tenantId || document.getElementById('loginTenantSelect')?.value || 'tmg', d2.user.role, d2.user.email, d2.user);
                         return;
                     }
                     const res = await fetch('/api/auth/login', {
                         method: 'POST',
+                        credentials: 'same-origin',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             email: document.getElementById('loginEmail').value,
@@ -7963,12 +7996,17 @@
                         err.classList.remove('hidden');
                         return;
                     }
-                    authSessionToken = data.token;
+                    saveClientSessionToken(data.token);
                     const chosenTenant = data.user?.tenantId || document.getElementById('loginTenantSelect')?.value || 'tmg';
-                    enterWorkspace(chosenTenant, data.user.role, data.user.email, data.user);
+                    await enterWorkspace(chosenTenant, data.user.role, data.user.email, data.user);
                 } catch (ex) {
                     err.innerText = 'Network error during sign in.';
                     err.classList.remove('hidden');
+                } finally {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.innerHTML = origBtnHtml;
+                    }
                 }
             });
 
