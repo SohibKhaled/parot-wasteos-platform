@@ -1,4 +1,4 @@
-const CACHE_NAME = 'parot-wasteos-v5';
+const CACHE_NAME = 'parot-wasteos-v9';
 const SHELL_ASSETS = ['/', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

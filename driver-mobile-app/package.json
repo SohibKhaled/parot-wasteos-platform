@@ -1,0 +1,24 @@
+{
+  "name": "parot-wasteos-driver-mobile",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Dedicated Native Android & iOS Driver GPS & Turn-by-Turn Route App for PAROT WasteOS",
+  "scripts": {
+    "sync": "npx cap sync",
+    "android:open": "npx cap open android",
+    "ios:open": "npx cap open ios",
+    "android:build": "npx cap sync android && cd android && ./gradlew assembleRelease"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/geolocation": "^6.0.1",
+    "@capacitor-community/background-geolocation": "^1.2.21",
+    "@capacitor/network": "^6.0.2",
+    "@capacitor/preferences": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  }
+}

@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>PAROT Driver GPS — Android &amp; iOS Companion App</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --cream:#FBF8F4; --sky:#E3EEF8; --navy:#153D6B; --ink:#0D2440;
+      --ink2:#2E4969; --muted:#5B708A; --line:#E9E3DA; --white:#FFFFFF;
+      --pink:#E2475F; --amber:#F29A38; --ok:#1F9D6B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+      background: linear-gradient(180deg, var(--sky) 0%, var(--cream) 280px);
+      color: var(--ink); min-height: 100vh; padding: 16px 16px 96px;
+    }
+    .shell { max-width: 460px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--white); border: 1px solid var(--line); border-radius: 22px;
+      padding: 18px; box-shadow: 0 10px 30px rgba(13,36,64,.06);
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: rgba(21,61,107,.08); color: var(--navy);
+    }
+    .chip.live { background: rgba(31,157,107,.12); color: var(--ok); }
+    .chip.danger { background: rgba(226,71,95,.14); color: var(--pink); }
+    .dot { width: 8px; height: 8px; border-radius: 999px; background: currentColor; }
+    h1 { font-size: 20px; margin: 0; font-weight: 700; color: var(--ink); }
+    .serif { font-family: 'Instrument Serif', Georgia, serif; font-size: 32px; line-height: 1; }
+    .tnum { font-variant-numeric: tabular-nums; }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line);
+      font: inherit; font-size: 14px; color: var(--ink); background: var(--cream); outline: none;
+    }
+    input:focus { border-color: var(--navy); background: #fff; }
+    .btn {
+      border: none; border-radius: 999px; padding: 12px 16px; font: inherit; font-size: 13px;
+      font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: transform .15s ease, opacity .15s ease;
+    }
+    .btn:active { transform: scale(.98); }
+    .btn-navy { background: var(--navy); color: #fff; }
+    .btn-pink { background: var(--pink); color: #fff; }
+    .btn-ok { background: var(--ok); color: #fff; }
+    .btn-soft { background: var(--cream); color: var(--ink); border: 1px solid var(--line); }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .kpi { background: var(--cream); border: 1px solid var(--line); border-radius: 16px; padding: 11px; text-align: center; }
+    .kpi .lbl { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 18px; font-weight: 700; color: var(--ink); margin-top: 2px; }
+    .stop-item {
+      display: flex; align-items: center; justify-content: space-between; padding: 10px 12px;
+      border-radius: 14px; background: var(--cream); border: 1px solid var(--line); font-size: 12.5px;
+    }
+    .stop-item.done { opacity: .55; text-decoration: line-through; }
+    .hidden { display: none !important; }
+    .log-box { max-height: 120px; overflow-y: auto; font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 5px; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="card">
+      <div class="row">
+        <div>
+          <div class="chip"><span class="dot"></span><span id="runtimeBadge">PAROT Native/Web GPS</span></div>
+          <h1 style="margin-top:8px" id="appTitle">PAROT Driver Companion</h1>
+        </div>
+        <button class="btn btn-soft" style="padding:7px 12px;font-size:12px" onclick="toggleLang()" id="langBtn">العربية</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <span class="chip live" id="gpsChip"><span class="dot"></span><span id="gpsStatusLbl">Standby</span></span>
+        <span style="font-size:11.5px;color:var(--muted)" id="queueLbl">Offline Queue: 0</span>
+      </div>
+    </div>
+
+    <!-- Step 1: Pairing Card -->
+    <div class="card" id="pairCard">
+      <div style="font-weight:700;font-size:14px;margin-bottom:6px" id="pairHeading">Pair Driver Device (6-Char Code)</div>
+      <p style="margin:0 0 12px;font-size:12px;color:var(--muted)" id="pairHint">Enter the pairing code generated from Fleet &amp; Drivers on the platform, or sign in directly.</p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input id="serverUrlInput" placeholder="Server URL (e.g. https://your-domain.com)" />
+        <input id="pairCodeInput" placeholder="6-Char Pairing Code (e.g. A1B2C3)" style="text-transform:uppercase;letter-spacing:0.2em;font-weight:700;text-align:center" />
+        <button class="btn btn-navy" onclick="pairWithCode()" id="pairSubmitBtn">Pair &amp; Load Assigned Route</button>
+      </div>
+    </div>
+
+    <!-- Step 2: Active Shift HUD -->
+    <div id="shiftArea" class="hidden" style="display:flex;flex-direction:column;gap:14px">
+      <div class="card">
+        <div class="row">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:700" id="driverMetaLbl">Driver • Truck</div>
+            <div style="font-size:16px;font-weight:700;margin-top:2px" id="corridorBanner">On Planned Street Corridor</div>
+          </div>
+          <div class="serif tnum" id="compliancePctLbl">100%</div>
+        </div>
+        <div class="grid3" style="margin-top:12px">
+          <div class="kpi"><div class="lbl">Deviation</div><div class="val tnum" id="devLbl">0 m</div></div>
+          <div class="kpi"><div class="lbl">Speed</div><div class="val tnum" id="spdLbl">0 km/h</div></div>
+          <div class="kpi"><div class="lbl">Stops</div><div class="val tnum" id="stopsCountLbl">0/0</div></div>
+        </div>
+        <div class="grid2" style="margin-top:12px">
+          <button class="btn btn-ok" id="streamToggleBtn" onclick="toggleBackgroundGps()">Start Background GPS</button>
+          <button class="btn btn-soft" onclick="sendDemoPing()">Test Single GPS Ping</button>
+        </div>
+      </div>
+
+      <!-- Next Stop Action Card -->
+      <div class="card">
+        <div class="row" style="margin-bottom:8px">
+          <span style="font-size:11.5px;font-weight:700;color:var(--muted)" id="nextStopTag">NEXT STOP ON DEFINED ROUTE</span>
+          <span class="chip" id="nextStopFill">--%</span>
+        </div>
+        <div style="font-size:17px;font-weight:700" id="nextStopName">Loading assigned route...</div>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px" id="nextStopCoords">--</div>
+        <div class="grid2" style="margin-top:12px">
+          <button class="btn btn-navy" onclick="markStopAction('collect')" id="btnCollect">Mark Emptied</button>
+          <button class="btn btn-soft" onclick="markStopAction('skip')" id="btnSkip">Skip Stop</button>
+          <button class="btn btn-soft" onclick="openExternalNav('google')">Google Maps</button>
+          <button class="btn btn-soft" onclick="openExternalNav('waze')">Waze</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:12px;font-weight:700;margin-bottom:8px" id="stopsListTitle">Route Stop Queue</div>
+        <div id="stopsList" style="display:flex;flex-direction:column;gap:7px"></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="margin-bottom:6px">
+          <span style="font-size:12px;font-weight:700">Live Telemetry Log</span>
+          <button class="btn btn-soft" style="padding:4px 10px;font-size:11px" onclick="unpairDevice()">Unpair</button>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STATE_KEY = 'parot_native_driver_session_v2';
+    const QUEUE_KEY = 'parot_native_driver_gps_queue_v2';
+    let lang = 'en';
+    let session = null;
+    let assignedRoute = null;
+    let driverState = null;
+    let watchId = null;
+    let bgWatcherId = null;
+
+    function logMsg(text) {
+      const box = document.getElementById('logBox');
+      if (!box) return;
+      const line = document.createElement('div');
+      line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+      box.prepend(line);
+      while (box.children.length > 25) box.removeChild(box.lastChild);
+    }
+
+    function toggleLang() {
+      lang = lang === 'en' ? 'ar' : 'en';
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+      document.getElementById('langBtn').textContent = lang === 'ar' ? 'English' : 'العربية';
+      document.getElementById('appTitle').textContent = lang === 'ar' ? 'تطبيق سائق PAROT (GPS مباشر)' : 'PAROT Driver Companion';
+      document.getElementById('pairHeading').textContent = lang === 'ar' ? 'ربط جهاز السائق (كود 6 خانات)' : 'Pair Driver Device (6-Char Code)';
+      document.getElementById('pairSubmitBtn').textContent = lang === 'ar' ? 'ربط وتحميل المسار المحدد' : 'Pair & Load Assigned Route';
+      document.getElementById('btnCollect').textContent = lang === 'ar' ? 'تم التفريغ' : 'Mark Emptied';
+      document.getElementById('btnSkip').textContent = lang === 'ar' ? 'تخطي المحطة' : 'Skip Stop';
+      document.getElementById('stopsListTitle').textContent = lang === 'ar' ? 'قائمة محطات المسار' : 'Route Stop Queue';
+    }
+
+    function getServerBase() {
+      const v = (document.getElementById('serverUrlInput')?.value || session?.server || window.location.origin || '').trim().replace(/\/$/, '');
+      return v || window.location.origin;
+    }
+
+    async function pairWithCode(codeOverride) {
+      const code = String(codeOverride || document.getElementById('pairCodeInput').value || '').trim().toUpperCase();
+      if (!code) return alert(lang === 'ar' ? 'أدخل كود الربط أولاً' : 'Enter the 6-char pairing code');
+      const server = getServerBase();
+      try {
+        const res = await fetch(`${server}/api/driver/mobile-pair/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pairCode: code })
+        });
+        const d = await res.json();
+        if (!res.ok) throw new Error(d.error || 'Pairing failed');
+        session = { server, token: d.token, tenantId: d.tenantId, driverId: d.driverId, driverName: d.driverName, truck: d.truck };
+        localStorage.setItem(STATE_KEY, JSON.stringify(session));
+        showShiftArea();
+        await loadAssignedRoute();
+        logMsg(`Paired as ${session.driverName} (${session.tenantId})`);
+      } catch (err) {
+        alert(err.message);
+      }
+    }
+
+    function showShiftArea() {
+      document.getElementById('pairCard').classList.add('hidden');
+      document.getElementById('shiftArea').classList.remove('hidden');
+      document.getElementById('driverMetaLbl').textContent = `${session.driverName} • ${session.truck} (${session.tenantId})`;
+    }
+
+    function unpairDevice() {
+      stopBackgroundGps();
+      localStorage.removeItem(STATE_KEY);
+      session = null;
+      document.getElementById('shiftArea').classList.add('hidden');
+      document.getElementById('pairCard').classList.remove('hidden');
+    }
+
+    async function loadAssignedRoute() {
+      if (!session) return;
+      const res = await fetch(`${session.server}/api/driver/route?tenantId=${encodeURIComponent(session.tenantId)}&driverId=${encodeURIComponent(session.driverId)}`, {
+        headers: { Authorization: `Bearer ${session.token}` }
+      });
+      if (!res.ok) return;
+      const d = await res.json();
+      assignedRoute = d.assignedRoute;
+      driverState = d.driverState;
+      renderStops();
+    }
+
+    function getCurrentNextStop() {
+      const stops = assignedRoute?.stops || [];
+      const done = new Set((driverState?.stopsCompleted || []).map(String));
+      return stops.find(s => !done.has(String(s.id))) || stops[0] || null;
+    }
+
+    function renderStops() {
+      const stops = assignedRoute?.stops || [];
+      const done = new Set((driverState?.stopsCompleted || []).map(String));
+      document.getElementById('stopsCountLbl').textContent = `${done.size}/${stops.length}`;
+      const next = getCurrentNextStop();
+      document.getElementById('nextStopName').textContent = next ? `${next.code || ''} • ${next.name}` : (lang === 'ar' ? 'تم إنهاء كل المحطات' : 'All route stops completed');
+      document.getElementById('nextStopFill').textContent = next ? `${next.fill ?? '--'}%` : 'DONE';
+      document.getElementById('nextStopCoords').textContent = next ? `${Number(next.lat).toFixed(5)}, ${Number(next.lng).toFixed(5)}` : '--';
+      const listEl = document.getElementById('stopsList');
+      listEl.innerHTML = stops.map((s, i) => `
+        <div class="stop-item ${done.has(String(s.id)) ? 'done' : ''}">
+          <span><b>#${i + 1}</b> ${s.name || s.code}</span>
+          <span class="tnum" style="font-weight:700">${s.fill ?? 0}%</span>
+        </div>`).join('') || '<div style="font-size:12px;color:var(--muted)">No stops assigned yet.</div>';
+    }
+
+    function queuePush(sample) {
+      const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+      q.push(sample);
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-100)));
+      document.getElementById('queueLbl').textContent = `Offline Queue: ${q.length}`;
+    }
+
+    async function flushQueue() {
+      if (!session) return;
+      const q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+      if (!q.length) return;
+      const latest = q[q.length - 1];
+      try {
+        const res = await fetch(`${session.server}/api/driver/gps?tenantId=${encodeURIComponent(session.tenantId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify(latest)
+        });
+        if (res.ok) {
+          localStorage.removeItem(QUEUE_KEY);
+          document.getElementById('queueLbl').textContent = 'Offline Queue: 0';
+          logMsg('Flushed offline GPS queue to server');
+        }
+      } catch {}
+    }
+
+    async function sendGpsFix(lat, lng, speedKmh, accuracyM, headingDeg) {
+      if (!session) return;
+      const payload = {
+        driverId: session.driverId,
+        driverName: session.driverName,
+        lat: Number(lat),
+        lng: Number(lng),
+        speedKmh: Math.max(0, Math.round(speedKmh || 0)),
+        accuracyM: Math.round(accuracyM || 10),
+        headingDeg: Number.isFinite(headingDeg) ? Math.round(headingDeg) : 0,
+        mode: window.Capacitor?.isNativePlatform?.() ? 'native_bg_gps' : 'live_gps',
+        screenState: document.visibilityState || 'visible',
+        activeShift: true
+      };
+      document.getElementById('spdLbl').textContent = `${payload.speedKmh} km/h`;
+      try {
+        const res = await fetch(`${session.server}/api/driver/gps?tenantId=${encodeURIComponent(session.tenantId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify(payload)
+        });
+        const d = await res.json();
+        if (res.ok && d.state) {
+          driverState = d.state;
+          const off = Boolean(d.state.violationActive || d.state.onRoute === false);
+          document.getElementById('devLbl').textContent = `${Math.round(d.state.distanceFromRouteM || 0)} m`;
+          document.getElementById('compliancePctLbl').textContent = `${d.state.compliancePct ?? 100}%`;
+          document.getElementById('corridorBanner').textContent = off
+            ? (lang === 'ar' ? `تحذير: خارج المسار بـ ${Math.round(d.state.distanceFromRouteM)}م` : `OFF-ROUTE Alert (+${Math.round(d.state.distanceFromRouteM)} m)`)
+            : (lang === 'ar' ? 'على المسار المحدد — بث مباشر' : 'On Planned Street Corridor');
+          const chip = document.getElementById('gpsChip');
+          chip.className = `chip ${off ? 'danger' : 'live'}`;
+          document.getElementById('gpsStatusLbl').textContent = off ? 'OFF-ROUTE' : 'LIVE STREAMING';
+          logMsg(`GPS ${lat.toFixed(5)}, ${lng.toFixed(5)} • dev ${Math.round(d.state.distanceFromRouteM || 0)}m`);
+          await flushQueue();
+        }
+      } catch {
+        queuePush(payload);
+        logMsg('Offline — buffered GPS fix locally');
+      }
+    }
+
+    async function toggleBackgroundGps() {
+      if (watchId !== null || bgWatcherId !== null) {
+        stopBackgroundGps();
+        return;
+      }
+      const btn = document.getElementById('streamToggleBtn');
+      const bgPlugin = window.Capacitor?.Plugins?.BackgroundGeolocation;
+      if (bgPlugin && window.Capacitor?.isNativePlatform?.()) {
+        bgWatcherId = await bgPlugin.addWatcher({
+          backgroundMessage: 'Streaming truck GPS on assigned route',
+          backgroundTitle: 'PAROT Driver Shift Active',
+          requestPermissions: true,
+          distanceFilter: 12
+        }, (loc, err) => {
+          if (err || !loc) return;
+          sendGpsFix(loc.latitude, loc.longitude, (loc.speed || 0) * 3.6, loc.accuracy, loc.bearing);
+        });
+        btn.className = 'btn btn-pink';
+        btn.textContent = lang === 'ar' ? 'إيقاف البث الخلفي' : 'Stop Background GPS';
+        logMsg('Native Capacitor BackgroundGeolocation started');
+        return;
+      }
+      if (!('geolocation' in navigator)) return alert('Geolocation not available');
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => sendGpsFix(pos.coords.latitude, pos.coords.longitude, (pos.coords.speed || 0) * 3.6, pos.coords.accuracy, pos.coords.heading),
+        (err) => logMsg(`GPS warning: ${err.message}`),
+        { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+      );
+      btn.className = 'btn btn-pink';
+      btn.textContent = lang === 'ar' ? 'إيقاف بث GPS' : 'Stop Live GPS';
+      logMsg('High-accuracy Geolocation stream started');
+    }
+
+    function stopBackgroundGps() {
+      if (watchId !== null) { navigator.geolocation?.clearWatch(watchId); watchId = null; }
+      if (bgWatcherId !== null) {
+        window.Capacitor?.Plugins?.BackgroundGeolocation?.removeWatcher({ id: bgWatcherId });
+        bgWatcherId = null;
+      }
+      const btn = document.getElementById('streamToggleBtn');
+      if (btn) {
+        btn.className = 'btn btn-ok';
+        btn.textContent = lang === 'ar' ? 'تشغيل GPS المباشر' : 'Start Background GPS';
+      }
+      document.getElementById('gpsStatusLbl').textContent = 'Standby';
+    }
+
+    function sendDemoPing() {
+      const next = getCurrentNextStop();
+      const lat = next ? Number(next.lat) : 30.0985;
+      const lng = next ? Number(next.lng) : 31.6352;
+      sendGpsFix(lat, lng, 32, 8, 90);
+    }
+
+    async function markStopAction(action) {
+      const next = getCurrentNextStop();
+      if (!next || !session) return;
+      const reason = action === 'skip' ? (prompt(lang === 'ar' ? 'سبب التخطي:' : 'Skip reason:') || 'Access blocked') : '';
+      const res = await fetch(`${session.server}/api/driver/stop-action?tenantId=${encodeURIComponent(session.tenantId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+        body: JSON.stringify({ driverId: session.driverId, action, stopId: String(next.id), reason })
+      });
+      if (res.ok) {
+        const d = await res.json();
+        driverState = d.driverState;
+        renderStops();
+        logMsg(`Stop #${next.id} -> ${action}`);
+      }
+    }
+
+    function openExternalNav(app) {
+      const next = getCurrentNextStop();
+      if (!next) return;
+      const url = app === 'waze'
+        ? `https://waze.com/ul?ll=${next.lat},${next.lng}&navigate=yes`
+        : `https://www.google.com/maps/dir/?api=1&destination=${next.lat},${next.lng}&travelmode=driving`;
+      window.open(url, '_blank', 'noopener');
+    }
+
+    (function init() {
+      document.getElementById('serverUrlInput').value = window.location.origin;
+      document.getElementById('runtimeBadge').textContent = window.Capacitor?.isNativePlatform?.()
+        ? 'Native iOS/Android Background GPS'
+        : 'Companion Preview (Capacitor Ready)';
+      const params = new URLSearchParams(window.location.search);
+      const urlPair = params.get('pair');
+      if (urlPair) {
+        document.getElementById('pairCodeInput').value = urlPair;
+        pairWithCode(urlPair);
+        return;
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(STATE_KEY) || 'null');
+        if (saved && saved.token) {
+          session = saved;
+          showShiftArea();
+          loadAssignedRoute();
+        }
+      } catch {}
+    })();
+  </script>
+</body>
+</html>

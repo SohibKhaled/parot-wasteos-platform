@@ -1,0 +1,20 @@
+{
+  "appId": "com.parot.wasteos.driver",
+  "appName": "PAROT Driver GPS",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor",
+    "cleartext": false
+  },
+  "plugins": {
+    "BackgroundGeolocation": {
+      "backgroundMessage": "PAROT WasteOS is streaming your live truck route & corridor compliance.",
+      "backgroundTitle": "Live Route Shift Active",
+      "requestPermissions": true,
+      "stale": false,
+      "distanceFilter": 12
+    }
+  }
+}

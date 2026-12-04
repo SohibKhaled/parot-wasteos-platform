@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>PAROT Driver GPS</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.parot.wasteos.driver</string>
+    <key>CFBundleShortVersionString</key>
+    <string>2.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>200</string>
+
+    <!-- Required iOS Always/Background Location Usage Descriptions -->
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>PAROT Driver GPS uses your location to guide turn-by-turn waste collection stops and monitor corridor adherence.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>Allow Always location so your truck GPS continues streaming safely when the screen is locked or while using Google Maps / Waze.</string>
+    <key>NSLocationAlwaysUsageDescription</key>
+    <string>Background location keeps dispatch updated on your active collection shift even with the screen off.</string>
+
+    <!-- Background Execution Modes for Continuous Locked-Screen GPS -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+        <string>fetch</string>
+    </array>
+
+    <!-- Custom URL Scheme for QR / Deep-Link Pairing -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.parot.wasteos.driver</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>parotdriver</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
