@@ -1104,6 +1104,132 @@
     <!-- TOAST NOTIFICATIONS -->
     <div id="toastContainer" aria-live="polite" class="fixed top-20 end-5 z-[9990] flex flex-col gap-2 pointer-events-none w-80 no-print"></div>
 
+    <!-- ADD NEW SMART BIN / DF703 DEVICE MODAL (ACCESSIBLE FROM ANY TAB) -->
+    <div id="addDeviceModal" class="hidden fixed inset-0 z-[10010] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="apple-card w-full max-w-xl p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-hair pb-3">
+                <div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10.5px] font-bold">DF703 / Smart Bin Provisioning</span>
+                    <h3 class="font-display text-lg font-bold text-main mt-1" id="addDevModalTitle">Add New Device / Sensor</h3>
+                </div>
+                <button type="button" onclick="closeAddDeviceModal()" aria-label="Close Add Device" class="w-8 h-8 pill-btn-soft flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <form id="addDeviceForm" onsubmit="submitAddDeviceForm(event)" class="space-y-3.5 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <label for="addDevImei" class="text-sub font-semibold">IMEI / Serial Number *</label>
+                            <button type="button" onclick="generateRandomImeiForNewDevice()" class="text-[10.5px] font-bold text-[#06B6D4] hover:underline">Generate IMEI</button>
+                        </div>
+                        <input id="addDevImei" type="text" required minlength="4" placeholder="e.g. 864317087587100" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                    </div>
+                    <div>
+                        <label for="addDevCode" class="block text-sub font-semibold mb-1">Bin Code *</label>
+                        <input id="addDevCode" type="text" required placeholder="e.g. B-LIVE-02" class="apple-input w-full px-3 py-2 text-xs font-bold">
+                    </div>
+                    <div>
+                        <label for="addDevName" class="block text-sub font-semibold mb-1">Device / Bin Name</label>
+                        <input id="addDevName" type="text" placeholder="e.g. Gate 3 Smart Curb Bin" class="apple-input w-full px-3 py-2 text-xs">
+                    </div>
+                    <div>
+                        <label for="addDevStreet" class="block text-sub font-semibold mb-1">Street / Area</label>
+                        <input id="addDevStreet" type="text" placeholder="e.g. Central Spine Road" class="apple-input w-full px-3 py-2 text-xs">
+                    </div>
+                    <div>
+                        <label for="addDevCategory" class="block text-sub font-semibold mb-1">Bin Category (Auto Depth)</label>
+                        <select id="addDevCategory" onchange="onAddDeviceCategoryChange()" class="apple-input w-full px-3 py-2 text-xs font-semibold"></select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label for="addDevDepthCm" class="block text-sub font-semibold mb-1">Depth (cm)</label>
+                            <input id="addDevDepthCm" type="number" min="30" max="400" value="120" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                        </div>
+                        <div>
+                            <label for="addDevOfflineMin" class="block text-sub font-semibold mb-1">Offline (min)</label>
+                            <input id="addDevOfflineMin" type="number" min="5" max="1440" value="30" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Interactive Click-to-Pin Location Map -->
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-sub font-semibold"><i class="fa-solid fa-location-dot text-[#E2475F] me-1"></i>Click anywhere on the map to set Device Location:</span>
+                        <button type="button" onclick="useCurrentGpsForNewDevice()" class="px-2.5 py-1 rounded-full soft-well text-[10.5px] font-bold text-[#06B6D4] hover:opacity-85"><i class="fa-solid fa-location-crosshairs me-1"></i>Use My GPS</button>
+                    </div>
+                    <div id="addDevicePinMap" class="w-full h-44 rounded-2xl overflow-hidden border border-hair z-10"></div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input id="addDevLat" type="number" step="0.000001" required placeholder="Latitude" class="apple-input w-full px-3 py-1.5 text-[11px] font-mono">
+                        <input id="addDevLng" type="number" step="0.000001" required placeholder="Longitude" class="apple-input w-full px-3 py-1.5 text-[11px] font-mono">
+                    </div>
+                </div>
+
+                <div id="addDeviceError" class="hidden text-xs font-semibold text-rose-500"></div>
+
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-hair">
+                    <button type="button" onclick="closeAddDeviceModal()" class="px-4 py-2 pill-btn-soft text-xs font-semibold">Cancel</button>
+                    <button type="submit" id="addDeviceSubmitBtn" class="px-5 py-2 pill-btn-primary text-xs font-bold flex items-center gap-1.5"><i class="fa-solid fa-plus"></i><span>Save &amp; Add Device</span></button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ADD NEW USER MODAL (ADMIN USER MANAGEMENT) -->
+    <div id="addUserModal" class="hidden fixed inset-0 z-[10010] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="apple-card w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-hair pb-3">
+                <div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-[#153D6B]/12 text-[#153D6B] dark:text-[#60A5FA] text-[10.5px] font-bold">RBAC User Provisioning</span>
+                    <h3 class="font-display text-lg font-bold text-main mt-1" data-i18n="add_user_title">Add New User</h3>
+                </div>
+                <button type="button" onclick="closeAddUserModal()" aria-label="Close Add User" class="w-8 h-8 pill-btn-soft flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="addUserForm" onsubmit="submitAddUserForm(event)" class="space-y-3 text-xs">
+                <div>
+                    <label for="newUserName" class="block text-sub font-semibold mb-1">Full Name *</label>
+                    <input id="newUserName" type="text" required placeholder="e.g. Mohamed Adel" class="apple-input w-full px-3 py-2 text-xs">
+                </div>
+                <div>
+                    <label for="newUserEmail" class="block text-sub font-semibold mb-1">Email Address *</label>
+                    <input id="newUserEmail" type="email" required placeholder="e.g. m.adel@tmg-madinaty.com" class="apple-input w-full px-3 py-2 text-xs">
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label for="newUserPassword" class="text-sub font-semibold">Password (min 8 chars) *</label>
+                        <button type="button" onclick="generateStrongUserPassword()" class="text-[10.5px] font-bold text-[#06B6D4] hover:underline">Generate Password</button>
+                    </div>
+                    <input id="newUserPassword" type="text" required minlength="8" placeholder="Min 8 characters" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div>
+                        <label for="newUserRole" class="block text-sub font-semibold mb-1">Role *</label>
+                        <select id="newUserRole" onchange="onNewUserRoleChange()" class="apple-input w-full px-3 py-2 text-xs font-semibold">
+                            <option value="Operator">Operator</option>
+                            <option value="Supervisor">Supervisor</option>
+                            <option value="Driver">Driver</option>
+                            <option value="Auditor">Auditor</option>
+                            <option value="Admin">Admin</option>
+                        </select>
+                    </div>
+                    <div id="newUserDriverWrap" class="hidden">
+                        <label for="newUserDriverId" class="block text-sub font-semibold mb-1">Assigned Vehicle</label>
+                        <select id="newUserDriverId" class="apple-input w-full px-3 py-2 text-xs font-semibold"></select>
+                    </div>
+                </div>
+                <label id="newUserMultiTenantWrap" class="hidden flex items-center gap-2 soft-well p-2.5 cursor-pointer">
+                    <input id="newUserCanSwitchTenants" type="checkbox" class="accent-[#153D6B]">
+                    <span class="text-sub font-semibold">Allow switching across all compounds (Multi-Tenant Super Admin)</span>
+                </label>
+                <div id="addUserError" class="hidden text-xs font-semibold text-rose-500"></div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-hair">
+                    <button type="button" onclick="closeAddUserModal()" class="px-4 py-2 pill-btn-soft text-xs font-semibold">Cancel</button>
+                    <button type="submit" id="addUserSubmitBtn" class="px-5 py-2 pill-btn-primary text-xs font-bold flex items-center gap-1.5"><i class="fa-solid fa-user-plus"></i><span>Create User</span></button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- PERSISTENT BOTTOM-RIGHT SMALL AI ICON + PURE TRANSLUCENT BLURRED BOTTOM BAR (NO HEADER, NO FULLSCREEN VEIL) -->
     <button type="button" id="aiChatFabBtn" onclick="toggleAiChatDrawer()" aria-label="Toggle AI Assistant" title="Toggle AI Assistant" class="ai-fab-btn no-print">
         <i id="aiFabIcon" class="fa-solid fa-wand-magic-sparkles text-white text-lg"></i>
@@ -1495,22 +1621,6 @@
                         </button>
                     </div>
 
-                    <!-- Live Telemetry Pipeline & Real-vs-Simulated Transparency Strip (Surpassing Competitor Overview) -->
-                    <div id="pipelineTransparencyStrip" class="apple-card px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[11px]">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>REAL PIPELINE</span>
-                            <span class="text-sub">TCP <b id="pipeTcpPort" class="text-main tnum">:5000</b> &rarr;</span>
-                            <span class="soft-well px-2.5 py-0.5 rounded-full text-sub">Contacts: <b id="pipeContactsVal" class="text-main tnum">0</b></span>
-                            <span class="soft-well px-2.5 py-0.5 rounded-full text-sub">Decoded: <b id="pipeDecodedVal" class="text-emerald-500 tnum">0</b></span>
-                            <span class="soft-well px-2.5 py-0.5 rounded-full text-sub">Duplicates: <b id="pipeDupVal" class="text-main tnum">0</b></span>
-                            <span class="soft-well px-2.5 py-0.5 rounded-full text-sub" title="Internet port scanners never stored as sensor readings">Scanner Probes Isolated: <b id="pipeScannerVal" class="text-amber-500 tnum">0</b></span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <span id="pipeRealSimBadge" class="px-2.5 py-0.5 rounded-full bg-[#153D6B]/10 text-[#153D6B] dark:text-[#60A5FA] font-bold tnum">1 Real HW &bull; 0 Simulated</span>
-                            <span class="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">WS Clients: <b id="pipeWsClients" class="tnum">1</b></span>
-                        </div>
-                    </div>
-
                     <!-- Live DF703 Hardware Sensor Visualizer (2 Demo + 1 Live) -->
                     <div id="liveSensorVisualizerCard" class="apple-card p-5 shrink-0 reveal-stage reveal-delay-3">
                         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -1528,8 +1638,6 @@
                             </div>
                             <div class="flex items-center gap-2 text-xs">
                                 <span class="px-2.5 py-1 rounded-full soft-well font-semibold text-sub" id="liveVizPacketsCount">0 packets</span>
-                                <button type="button" onclick="pollLiveBackendSync(true)" class="px-3 py-1.5 pill-btn-primary text-xs font-bold">Sync Now</button>
-                                <button type="button" onclick="inspectBin(bins.find(b => b.isLive) || bins[0])" class="px-3 py-1.5 pill-btn-soft text-xs font-semibold">Focus on Map</button>
                             </div>
                         </div>
 
@@ -1587,7 +1695,8 @@
                                 </div>
 
                                 <div class="pointer-events-auto frosted-hud rounded-full p-1 flex items-center gap-1 text-xs shrink-0 ms-auto">
-                                    <button type="button" onclick="recenterActiveMap('overview')" class="seg-pill !px-2.5 !py-1 text-[11px] flex items-center gap-1" title="Re-center Map"><i class="fa-solid fa-crosshairs text-[#06B6D4]"></i><span data-i18n="map_recenter">Re-center</span></button>
+                                    <button type="button" onclick="openAddDeviceModal()" class="seg-pill !px-2.5 !py-1 text-[11px] flex items-center gap-1 bg-[#153D6B] !text-white font-bold shadow-sm hover:opacity-90" title="Add New Device / Sensor"><i class="fa-solid fa-plus"></i><span data-i18n="add_device_btn">Add Device</span></button>
+                                    <button type="button" onclick="recenterActiveMap('overview')" class="seg-pill !px-2.5 !py-1 text-[11px] flex items-center gap-1" title="Fit / Re-center Map"><i class="fa-solid fa-crosshairs text-[#06B6D4]"></i><span data-i18n="map_recenter">Re-center</span></button>
                                     <button type="button" id="ovFleetToggleBtn" onclick="toggleOverviewFleetOverlay()" class="seg-pill is-active !px-2.5 !py-1 text-[11px] flex items-center gap-1"><i class="fa-solid fa-truck text-[#EC4899]"></i><span data-i18n="map_trucks">Trucks</span></button>
                                     <span class="w-px h-3.5 bg-slate-400/25"></span>
                                     <button type="button" onclick="setMapBaseLayer('auto', this)" class="map-l-btn seg-pill is-active !px-2.5 !py-1" data-i18n="map_street">Street HD</button>
@@ -1794,6 +1903,7 @@
                             </div>
                             <div class="flex items-center gap-2.5 flex-wrap">
                                 <input id="binsSearchInput" type="search" placeholder="Search bin or street..." oninput="renderBinsTable()" class="apple-input px-3.5 py-2 text-xs w-52">
+                                <button type="button" onclick="openAddDeviceModal()" class="px-4 py-2 pill-btn-primary text-xs font-bold flex items-center gap-1.5"><i class="fa-solid fa-plus"></i><span data-i18n="add_device_btn">Add Device</span></button>
                                 <button type="button" onclick="exportBinsCsv()" class="px-4 py-2 pill-btn-soft text-xs font-semibold"><i class="fa-solid fa-download me-1.5"></i>Download Spreadsheet</button>
                             </div>
                         </div>
@@ -3203,9 +3313,10 @@
                     <div class="apple-card overflow-hidden">
                         <div class="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <h3 class="font-display text-base font-bold text-main">User Access Approvals &amp; Granular Privileges (RBAC)</h3>
-                                <p class="text-xs text-sub">Approve pending registrations, assign roles, or customize per-user privileges before granting access.</p>
+                                <h3 class="font-display text-base font-bold text-main" data-i18n="manage_users_title">Manage Users, Access Approvals &amp; Privileges (RBAC)</h3>
+                                <p class="text-xs text-sub">Add new users, delete accounts, approve pending registrations, assign roles, or customize per-user privileges.</p>
                             </div>
+                            <button type="button" onclick="openAddUserModal()" class="px-4 py-2 pill-btn-primary text-xs font-bold flex items-center gap-1.5 shrink-0"><i class="fa-solid fa-user-plus"></i><span data-i18n="add_user_btn">Add User</span></button>
                         </div>
                         <div class="overflow-x-auto">
                             <table class="clean-table min-w-[920px]">
@@ -3351,7 +3462,7 @@
                 kpi_connected: 'Connected', kpi_filled_lbl: 'filled', kpi_heat_word: 'Heat', kpi_tilt_word: 'Tilted', kpi_watch_live: 'Watch Live Movement',
                 urgent_see_btn: 'See Why & Details', urgent_send_btn: 'Send Nearest Truck',
                 f_all: 'All', f_full: 'Full', f_mid: 'Half', f_low: 'Low', f_batt: 'Battery',
-                map_trucks: 'Trucks', map_recenter: 'Re-center', map_street: 'Street HD', map_sat: 'Satellite', map_list: 'List', legend_truck: 'Live Truck',
+                map_trucks: 'Trucks', map_recenter: 'Re-center', add_device_btn: 'Add Device', add_user_btn: 'Add User', add_user_title: 'Add New User', manage_users_title: 'Manage Users, Access Approvals & Privileges (RBAC)', map_street: 'Street HD', map_sat: 'Satellite', map_list: 'List', legend_truck: 'Live Truck',
                 ai_fab_title: 'AI Assistant', ai_dock_title: 'PAROT AI Operations Assistant',
                 kpi_online: 'Sensors Online', kpi_stops_today: 'Stops Today',
                 drv_tbt_lbl: 'Turn-by-Turn Defined Route Navigation', drv_apps_title: 'Driver Location Options: Web Platform GPS + Dedicated Mobile Apps',
@@ -3396,7 +3507,7 @@
                 kpi_connected: 'متصلة الآن', kpi_filled_lbl: 'امتلاء', kpi_heat_word: 'حرارة', kpi_tilt_word: 'مقلوبة', kpi_watch_live: 'راقب حركة السائق',
                 urgent_see_btn: 'عرض السبب والتفاصيل', urgent_send_btn: 'توجيه أقرب شاحنة',
                 f_all: 'الكل', f_full: 'ممتلئ', f_mid: 'متوسط', f_low: 'منخفض', f_batt: 'بطارية',
-                map_trucks: 'الشاحنات', map_recenter: 'توسيط', map_street: 'خريطة شوارع HD', map_sat: 'قمر صناعي', map_list: 'قائمة', legend_truck: 'شاحنة مباشرة',
+                map_trucks: 'الشاحنات', map_recenter: 'توسيط', add_device_btn: 'إضافة جهاز', add_user_btn: 'إضافة مستخدم', add_user_title: 'إضافة مستخدم جديد', manage_users_title: 'إدارة المستخدمين والصلاحيات (RBAC)', map_street: 'خريطة شوارع HD', map_sat: 'قمر صناعي', map_list: 'قائمة', legend_truck: 'شاحنة مباشرة',
                 ai_fab_title: 'المساعد الذكي AI', ai_dock_title: 'مساعد تشغيل PAROT الذكي',
                 kpi_online: 'السنسورات أونلاين', kpi_stops_today: 'محطات اليوم',
                 drv_tbt_lbl: 'ملاحة السائق لحظة بلحظة على المسار المحدد', drv_apps_title: 'خيارات تتبع السائق: GPS من الموقع + تطبيق Android & iOS مخصص',
@@ -3441,7 +3552,7 @@
                 kpi_connected: 'Connecté', kpi_filled_lbl: 'rempli', kpi_heat_word: 'Chaleur', kpi_tilt_word: 'Incliné', kpi_watch_live: 'Voir en direct',
                 urgent_see_btn: 'Voir détails', urgent_send_btn: 'Envoyer le camion',
                 f_all: 'Tous', f_full: 'Pleins', f_mid: 'Moyens', f_low: 'Bas', f_batt: 'Batterie',
-                map_trucks: 'Camions', map_recenter: 'Recentrer', map_street: 'Carte HD', map_sat: 'Satellite', map_list: 'Liste', legend_truck: 'Camion en direct',
+                map_trucks: 'Camions', map_recenter: 'Recentrer', add_device_btn: 'Ajouter', map_street: 'Carte HD', map_sat: 'Satellite', map_list: 'Liste', legend_truck: 'Camion en direct',
                 ai_fab_title: 'Assistant IA', ai_dock_title: 'Assistant IA Opérations PAROT',
                 kpi_online: 'Capteurs en ligne', kpi_stops_today: 'Arrêts du jour',
                 drv_tbt_lbl: 'Navigation virage par virage sur itinéraire défini', drv_apps_title: 'Options GPS Chauffeur : Web + Applications Natives Android & iOS',
@@ -4078,13 +4189,17 @@
             clearBaseLayers(targetMap);
             targetMap._usingRasterFallback = true;
             const container = targetMap.getContainer();
-            container?.classList.remove('dark-osm-tiles');
-            const cartoStyle = isDark ? 'dark_all' : 'light_all';
-            const rasterLayer = L.tileLayer(`https://{s}.basemaps.cartocdn.com/${cartoStyle}/{z}/{x}/{y}{r}.png`, {
-                subdomains: 'abcd',
-                maxNativeZoom: 20,
-                maxZoom: 21,
-                attribution: '&copy; OpenStreetMap &copy; CARTO'
+            if (isDark) container?.classList.add('dark-osm-tiles');
+            else container?.classList.remove('dark-osm-tiles');
+
+            // Free, zero-watermark, crisp street tiles (OpenStreetMap primary + Esri World Street Map fallback)
+            const rasterLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxNativeZoom: 19,
+                maxZoom: 20,
+                keepBuffer: 4,
+                updateWhenIdle: false,
+                updateWhenZooming: false,
+                attribution: '&copy; OpenStreetMap contributors'
             });
             let errCount = 0;
             rasterLayer.on('tileerror', () => {
@@ -4094,8 +4209,8 @@
                     clearBaseLayers(targetMap);
                     targetMap._usingRasterFallback = true;
                     if (isDark) container?.classList.add('dark-osm-tiles');
-                    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                        maxNativeZoom: 19, maxZoom: 21, attribution: '&copy; OpenStreetMap'
+                    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+                        maxNativeZoom: 19, maxZoom: 20, keepBuffer: 4, attribution: '&copy; Esri World Street Map'
                     }).addTo(targetMap);
                 }
             });
@@ -4105,32 +4220,15 @@
 
         function applyMapTiles(targetMap, mode) {
             if (!targetMap) return;
-            ensureMaplibreRtlPlugin();
             const isDark = getResolvedTheme() === 'dark';
             const el = targetMap.getContainer();
-            const styleUrl = isDark
-                ? 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
-                : 'https://tiles.openfreemap.org/styles/positron';
-
-            if (mode !== 'satellite' && targetMap._glLayer && targetMap.hasLayer(targetMap._glLayer) && !targetMap._glLayer._fellBack) {
-                el?.classList.remove('dark-osm-tiles');
-                if (targetMap._glLayer._styleUrl !== styleUrl) {
-                    try {
-                        targetMap._glLayer._styleUrl = styleUrl;
-                        targetMap._glLayer.getMaplibreMap?.()?.setStyle(styleUrl);
-                    } catch (e) {}
-                }
-                updateMapZoomBadge();
-                return;
-            }
 
             clearBaseLayers(targetMap);
             el?.classList.remove('dark-osm-tiles');
 
             if (mode === 'satellite') {
-                // High-res Esri Imagery capped cleanly before blurry stretch + Crisp street/place labels
                 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-                    maxNativeZoom: 19, maxZoom: 19, attribution: '&copy; Esri World Imagery'
+                    maxNativeZoom: 19, maxZoom: 19, keepBuffer: 4, attribution: '&copy; Esri World Imagery'
                 }).addTo(targetMap);
                 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
                     maxNativeZoom: 19, maxZoom: 19, opacity: 0.9
@@ -4140,57 +4238,8 @@
                 return;
             }
 
-            // Use GPU MapLibre Vector Tiles -> infinitely sharp at Z20-Z22 with ZERO pixelation!
-            if (typeof L.maplibreGL === 'function' && isWebGLSupported()) {
-                let gl = null;
-                try {
-                    gl = L.maplibreGL({ style: styleUrl, interactive: false, maxZoom: 22 }).addTo(targetMap);
-                    gl._styleUrl = styleUrl;
-                    targetMap._glLayer = gl;
-                    const triggerFallback = () => {
-                        if (gl._disposed || gl._fellBack) return;
-                        gl._fellBack = true;
-                        if (gl._loadFallbackTimer) {
-                            clearTimeout(gl._loadFallbackTimer);
-                            gl._loadFallbackTimer = null;
-                        }
-                        attachRetinaStreetFallback(targetMap, isDark);
-                    };
-                    gl._loadFallbackTimer = setTimeout(() => {
-                        if (!gl._styleLoaded) triggerFallback();
-                    }, 6000);
-                    const glMap = gl.getMaplibreMap?.();
-                    if (glMap) {
-                        glMap.on('load', () => {
-                            if (gl._disposed) return;
-                            gl._styleLoaded = true;
-                            if (gl._loadFallbackTimer) {
-                                clearTimeout(gl._loadFallbackTimer);
-                                gl._loadFallbackTimer = null;
-                            }
-                            targetMap.invalidateSize();
-                            try { glMap.resize(); } catch (e) {}
-                        });
-                        glMap.on('error', (ev) => {
-                            if (gl._disposed) return;
-                            const msg = String(ev?.error?.message || ev?.error || '');
-                            const isFatalStyleErr = !gl._styleLoaded && !msg.includes('Abort');
-                            if (isFatalStyleErr) triggerFallback();
-                        });
-                        const canvas = glMap.getCanvas?.();
-                        canvas?.addEventListener('webglcontextlost', triggerFallback);
-                    }
-                    updateMapZoomBadge();
-                    return;
-                } catch (e) {
-                    if (gl) {
-                        gl._disposed = true;
-                        if (gl._loadFallbackTimer) clearTimeout(gl._loadFallbackTimer);
-                    }
-                }
-            }
-
-            // Crisp raster fallback when WebGL unavailable
+            // Native Leaflet Retina @2x tiles (CARTO Voyager / Dark Matter):
+            // Butter-smooth 60fps 1:1 drag/pan/zoom with zero WebGL canvas desync or marker lag!
             attachRetinaStreetFallback(targetMap, isDark);
             updateMapZoomBadge();
         }
@@ -4323,9 +4372,8 @@
         function applyTenantMapBounds(mapInst, center, zoom) {
             if (!mapInst || typeof L === 'undefined') return;
             const c = Array.isArray(center) && center.length >= 2 ? center : [30.0955, 31.6480];
-            mapInst.setMaxBounds(buildTenantBounds(c));
             if (typeof zoom === 'number') {
-                mapInst.setView(c, Math.max(12, Math.min(18, zoom)), { animate: false });
+                mapInst.setView(c, Math.max(11, Math.min(18, zoom)), { animate: false });
             }
         }
 
@@ -4333,19 +4381,17 @@
             const c = Array.isArray(center) && center.length >= 2 ? center : [30.0955, 31.6480];
             const m = L.map(containerId, {
                 center: c,
-                zoom: Math.max(12, zoom),
-                minZoom: 12,
+                zoom: Math.max(11, zoom),
+                minZoom: 10,
                 maxZoom: 20,
-                zoomSnap: 0.5,
-                zoomDelta: 0.5,
-                wheelPxPerZoomLevel: 150,
-                wheelDebounceTime: 80,
-                inertia: true,
-                inertiaDeceleration: 4500,
-                inertiaMaxSpeed: 800,
-                maxBounds: buildTenantBounds(c),
-                maxBoundsViscosity: 0.92,
-                bounceAtZoomLimits: false
+                zoomSnap: 1,
+                zoomDelta: 1,
+                inertia: false,
+                scrollWheelZoom: true,
+                wheelPxPerZoomLevel: 120,
+                wheelDebounceTime: 60,
+                worldCopyJump: true,
+                tap: false
             });
             return m;
         }
@@ -4354,8 +4400,12 @@
             const tenant = TENANTS[currentTenant] || TENANTS.tmg;
             const center = tenant.center || [30.0955, 31.6480];
             if (which === 'overview' && map) {
-                map.setView(center, tenant.zoom || 14, { animate: true });
-                showToast(currentLang === 'ar' ? 'تم توسيط الخريطة على القطاع الحالي' : 'Map re-centered on active sector', 'info');
+                if (markersLayer && markersLayer.getLayers().length > 1) {
+                    map.fitBounds(markersLayer.getBounds(), { padding: [44, 44], maxZoom: 16, animate: true });
+                } else {
+                    map.setView(center, tenant.zoom || 14, { animate: true });
+                }
+                showToast(currentLang === 'ar' ? 'تم توسيط الخريطة على السلات' : 'Map centered on active bins', 'info');
             } else if (which === 'driver' && drvMap) {
                 driverMapHasFittedOnce = false;
                 if (driverOverlay && driverOverlay.getLayers().length && activeRouteCoords.length >= 2) {
@@ -6741,7 +6791,8 @@
                             <td class="text-[11px] text-sub whitespace-nowrap">${last}</td>
                             <td class="whitespace-nowrap space-x-1">
                                 ${u.status !== 'approved' ? `<button type="button" onclick="approveUser('${escapeHtml(u.id)}', '${escapeHtml(u.role)}')" class="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-500 text-[11px] font-bold">Approve</button>` : ''}
-                                ${u.status !== 'rejected' && u.email !== activeUser?.email ? `<button type="button" onclick="rejectUser('${escapeHtml(u.id)}')" class="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold">Revoke</button>` : ''}
+                                ${u.status !== 'rejected' && u.email !== activeUser?.email ? `<button type="button" onclick="rejectUser('${escapeHtml(u.id)}')" class="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-500 text-[11px] font-bold">Revoke</button>` : ''}
+                                ${u.email !== activeUser?.email ? `<button type="button" onclick="deleteUser('${escapeHtml(u.id)}', '${escapeHtml(u.email)}')" class="px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold hover:bg-rose-500/25" title="Delete User"><i class="fa-solid fa-trash-can me-1"></i>Delete</button>` : '<span class="text-[10.5px] text-dim font-semibold">You</span>'}
                             </td>
                         </tr>`;
                     }).join('');
@@ -6916,6 +6967,94 @@
                 setTxt('costMobileUsd', 'Web GPS ($0)');
                 setTxt('costMobileNote', 'Live browser GPS included free; toggle above for Native App quote');
             }
+        }
+
+        function openAddUserModal() {
+            const modal = document.getElementById('addUserModal');
+            if (!modal) return;
+            document.getElementById('addUserError')?.classList.add('hidden');
+            document.getElementById('newUserName').value = '';
+            document.getElementById('newUserEmail').value = '';
+            document.getElementById('newUserPassword').value = '';
+            document.getElementById('newUserRole').value = 'Operator';
+            const mtWrap = document.getElementById('newUserMultiTenantWrap');
+            if (mtWrap) mtWrap.classList.toggle('hidden', !activeUser?.canSwitchTenants);
+            const mtChk = document.getElementById('newUserCanSwitchTenants');
+            if (mtChk) mtChk.checked = false;
+            const drvSel = document.getElementById('newUserDriverId');
+            if (drvSel) {
+                drvSel.innerHTML = (DRIVERS || []).map(d => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)} (${escapeHtml(d.truck || d.id)})</option>`).join('') || '<option value="d1">Driver #1</option>';
+            }
+            onNewUserRoleChange();
+            modal.classList.remove('hidden');
+            setTimeout(() => document.getElementById('newUserName')?.focus(), 60);
+        }
+
+        function closeAddUserModal() {
+            document.getElementById('addUserModal')?.classList.add('hidden');
+        }
+
+        function onNewUserRoleChange() {
+            const role = document.getElementById('newUserRole')?.value;
+            document.getElementById('newUserDriverWrap')?.classList.toggle('hidden', role !== 'Driver');
+        }
+
+        function generateStrongUserPassword() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+            let pw = 'Parot#';
+            for (let i = 0; i < 6; i++) pw += chars[Math.floor(Math.random() * chars.length)];
+            document.getElementById('newUserPassword').value = pw;
+        }
+
+        async function submitAddUserForm(e) {
+            e.preventDefault();
+            const errEl = document.getElementById('addUserError');
+            const btn = document.getElementById('addUserSubmitBtn');
+            if (errEl) errEl.classList.add('hidden');
+            const role = document.getElementById('newUserRole').value;
+            const payload = {
+                name: document.getElementById('newUserName').value.trim(),
+                email: document.getElementById('newUserEmail').value.trim(),
+                password: document.getElementById('newUserPassword').value,
+                role,
+                tenantId: currentTenant,
+                assignedDriverId: role === 'Driver' ? document.getElementById('newUserDriverId')?.value : null,
+                canSwitchTenants: Boolean(document.getElementById('newUserCanSwitchTenants')?.checked)
+            };
+            if (btn) btn.disabled = true;
+            try {
+                const res = await apiFetch('/api/admin/users', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await res.json();
+                if (!res.ok) {
+                    if (errEl) { errEl.innerText = d.error || 'Failed to create user'; errEl.classList.remove('hidden'); }
+                    return;
+                }
+                closeAddUserModal();
+                showToast(currentLang === 'ar' ? `تمت إضافة المستخدم ${d.user.email} بنجاح` : `User ${d.user.email} created (${d.user.role})`, 'success');
+                loadSecurityTabData();
+            } catch (err) {
+                if (errEl) { errEl.innerText = 'Network error while creating user'; errEl.classList.remove('hidden'); }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function deleteUser(userId, email) {
+            const ok = confirm(currentLang === 'ar'
+                ? `هل أنت متأكد من حذف المستخدم "${email}" نهائياً؟`
+                : `Permanently delete user "${email}"?`);
+            if (!ok) return;
+            try {
+                const res = await apiFetch(`/api/admin/users/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Delete failed', 'error');
+                showToast(currentLang === 'ar' ? `تم حذف المستخدم ${email}` : `Deleted user ${email}`, 'info');
+                loadSecurityTabData();
+            } catch (e) { showToast('Delete request failed', 'error'); }
         }
 
         async function approveUser(userId, role) {
@@ -7348,6 +7487,149 @@
             document.getElementById('onbLng').value = cfg.streets?.[0]?.[1] || 31.6480;
             document.getElementById('onboardingModal')?.classList.remove('hidden');
         }
+        let addDevMap = null;
+        let addDevMarker = null;
+
+        function openAddDeviceModal() {
+            const modal = document.getElementById('addDeviceModal');
+            if (!modal) return;
+            const errEl = document.getElementById('addDeviceError');
+            if (errEl) errEl.classList.add('hidden');
+            const cats = (binCategories && binCategories.length) ? binCategories : [
+                { id: 'curb_660', name: 'Smart Curb Bin 660L', heightCm: 120, offlineMinutes: 30 },
+                { id: 'compactor_1100', name: 'Underground Compactor 1100L', heightCm: 140, offlineMinutes: 30 },
+                { id: 'underground_3000', name: 'Deep Underground Tank 3000L', heightCm: 220, offlineMinutes: 60 },
+                { id: 'park_240', name: 'Park / Street Basket 240L', heightCm: 95, offlineMinutes: 45 }
+            ];
+            const catSel = document.getElementById('addDevCategory');
+            if (catSel) {
+                catSel.innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}" data-height="${c.heightCm}" data-offline="${c.offlineMinutes}">${escapeHtml(c.name)} (${c.heightCm} cm)</option>`).join('');
+            }
+            const nextNum = (bins?.length || 0) + 1;
+            const prefix = currentTenant === 'tmg' ? 'B-LIVE' : currentTenant.toUpperCase().slice(0, 3);
+            document.getElementById('addDevCode').value = `${prefix}-${String(nextNum).padStart(2, '0')}`;
+            document.getElementById('addDevImei').value = '';
+            document.getElementById('addDevName').value = '';
+            document.getElementById('addDevStreet').value = TENANTS[currentTenant]?.sub || '';
+            onAddDeviceCategoryChange();
+
+            const center = TENANTS[currentTenant]?.center || [30.0955, 31.6480];
+            document.getElementById('addDevLat').value = Number(center[0]).toFixed(6);
+            document.getElementById('addDevLng').value = Number(center[1]).toFixed(6);
+
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                if (!addDevMap && typeof L !== 'undefined') {
+                    addDevMap = createSteadyMap('addDevicePinMap', center, 14);
+                    applyMapTiles(addDevMap, 'auto');
+                    const pinIcon = L.divIcon({
+                        className: 'custom-add-dev-pin',
+                        iconSize: [34, 34],
+                        iconAnchor: [17, 17],
+                        html: '<div style="width:32px;height:32px;border-radius:999px;background:linear-gradient(135deg,#E2475F,#F29A38);border:2.5px solid #fff;box-shadow:0 6px 18px rgba(226,71,95,.55);display:flex;align-items:center;justify-content:center;color:#fff;"><i class="fa-solid fa-location-dot text-sm"></i></div>'
+                    });
+                    addDevMarker = L.marker(center, { draggable: true, icon: pinIcon }).addTo(addDevMap);
+                    addDevMarker.on('dragend', () => {
+                        const p = addDevMarker.getLatLng();
+                        document.getElementById('addDevLat').value = p.lat.toFixed(6);
+                        document.getElementById('addDevLng').value = p.lng.toFixed(6);
+                    });
+                    addDevMap.on('click', (ev) => {
+                        addDevMarker.setLatLng(ev.latlng);
+                        document.getElementById('addDevLat').value = ev.latlng.lat.toFixed(6);
+                        document.getElementById('addDevLng').value = ev.latlng.lng.toFixed(6);
+                    });
+                } else if (addDevMap) {
+                    addDevMap.setView(center, 14, { animate: false });
+                    addDevMarker?.setLatLng(center);
+                }
+                addDevMap?.invalidateSize();
+                document.getElementById('addDevImei')?.focus();
+            }, 80);
+        }
+
+        function closeAddDeviceModal() {
+            document.getElementById('addDeviceModal')?.classList.add('hidden');
+        }
+
+        function onAddDeviceCategoryChange() {
+            const sel = document.getElementById('addDevCategory');
+            const opt = sel?.options[sel.selectedIndex];
+            if (!opt) return;
+            const h = Number(opt.getAttribute('data-height')) || 120;
+            const off = Number(opt.getAttribute('data-offline')) || 30;
+            document.getElementById('addDevDepthCm').value = h;
+            document.getElementById('addDevOfflineMin').value = off;
+        }
+
+        function generateRandomImeiForNewDevice() {
+            const rand = '86431708' + String(Math.floor(1000000 + Math.random() * 8999999));
+            document.getElementById('addDevImei').value = rand;
+        }
+
+        function useCurrentGpsForNewDevice() {
+            if (!('geolocation' in navigator)) return showToast('Geolocation not supported by browser', 'warning');
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = Number(pos.coords.latitude.toFixed(6));
+                    const lng = Number(pos.coords.longitude.toFixed(6));
+                    document.getElementById('addDevLat').value = lat;
+                    document.getElementById('addDevLng').value = lng;
+                    if (addDevMap && addDevMarker) {
+                        addDevMarker.setLatLng([lat, lng]);
+                        addDevMap.setView([lat, lng], 16, { animate: true });
+                    }
+                    showToast('Location set from your GPS', 'success');
+                },
+                (err) => showToast(`GPS error: ${err.message}`, 'warning'),
+                { enableHighAccuracy: true, timeout: 8000 }
+            );
+        }
+
+        async function submitAddDeviceForm(e) {
+            e.preventDefault();
+            const errEl = document.getElementById('addDeviceError');
+            const btn = document.getElementById('addDeviceSubmitBtn');
+            if (errEl) errEl.classList.add('hidden');
+            const payload = {
+                imei: document.getElementById('addDevImei').value.trim(),
+                code: document.getElementById('addDevCode').value.trim(),
+                name: document.getElementById('addDevName').value.trim(),
+                street: document.getElementById('addDevStreet').value.trim(),
+                categoryId: document.getElementById('addDevCategory').value,
+                heightCm: Number(document.getElementById('addDevDepthCm').value) || 120,
+                offlineMinutes: Number(document.getElementById('addDevOfflineMin').value) || 30,
+                lat: Number(document.getElementById('addDevLat').value),
+                lng: Number(document.getElementById('addDevLng').value),
+                isLive: true
+            };
+            if (btn) btn.disabled = true;
+            try {
+                const res = await apiFetch('/api/devices/add', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await res.json();
+                if (!res.ok) {
+                    if (errEl) { errEl.innerText = d.error || 'Failed to add device'; errEl.classList.remove('hidden'); }
+                    return;
+                }
+                closeAddDeviceModal();
+                showToast(currentLang === 'ar' ? `تمت إضافة الجهاز ${d.bin.code} بنجاح!` : `Device ${d.bin.code} added successfully!`, 'success');
+                await loadTenantWorkspace(currentTenant);
+                const addedBin = bins.find(b => String(b.imei) === String(d.bin.imei)) || d.bin;
+                if (addedBin && map) {
+                    map.setView([addedBin.lat, addedBin.lng], 16, { animate: true });
+                    inspectBin(addedBin);
+                }
+            } catch (err) {
+                if (errEl) { errEl.innerText = 'Network error while adding device'; errEl.classList.remove('hidden'); }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
         function closeOnboardingModal() {
             document.getElementById('onboardingModal')?.classList.add('hidden');
             activeOnboardingSerial = null;

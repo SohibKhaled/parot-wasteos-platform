@@ -3610,6 +3610,87 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { categories: BIN_CATEGORIES }, req);
     }
 
+    if (req.method === 'POST' && pathname === '/api/devices/add') {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const serial = cleanStr(body.imei || body.serial || '', 40).replace(/\s+/g, '');
+            if (!serial || serial.length < 4) {
+                return sendJson(res, 400, { error: 'Valid Device IMEI / Serial (min 4 chars) is required' }, req);
+            }
+            if (ts.bins.some(b => String(b.imei || b.serial) === serial)) {
+                return sendJson(res, 409, { error: `Device IMEI/Serial "${serial}" is already registered in this tenant.` }, req);
+            }
+            const cat = BIN_CATEGORIES.find(c => c.id === body.categoryId) || BIN_CATEGORIES[0];
+            const tMeta = getTenantById(tenantId);
+            const lat = Number.isFinite(Number(body.lat)) ? Number(Number(body.lat).toFixed(6)) : (tMeta.center?.[0] || 30.0955);
+            const lng = Number.isFinite(Number(body.lng)) ? Number(Number(body.lng).toFixed(6)) : (tMeta.center?.[1] || 31.6480);
+            const nextNum = ts.bins.length + 1;
+            const code = cleanStr(body.code || `BIN-${String(nextNum).padStart(2, '0')}`, 24);
+            const street = cleanStr(body.street || tMeta.sub || 'Main Sector', 60);
+            const name = cleanStr(body.name || `${code} • ${street}`, 80);
+            const heightCm = Math.max(30, Math.min(400, Number(body.heightCm) || cat.heightCm || 120));
+            const offlineMinutes = Math.max(5, Math.min(1440, Number(body.offlineMinutes) || cat.offlineMinutes || 30));
+
+            ts.pendingDevices = (ts.pendingDevices || []).filter(d => d.serial !== serial);
+            ts.blacklistedImeis = (ts.blacklistedImeis || []).filter(x => x !== serial);
+
+            const binObj = {
+                id: Date.now(),
+                code,
+                name,
+                street,
+                category: cat.name,
+                categoryId: cat.id,
+                heightCm,
+                offlineMinutes,
+                lat,
+                lng,
+                fill: 0,
+                temp: 24,
+                angle: 0,
+                battery: 100,
+                voltageV: 3.6,
+                rssi: -68,
+                imei: serial,
+                serial,
+                model: cleanStr(body.model || 'DF703 4G Sensor', 48),
+                isLive: body.isLive !== false,
+                offline: false,
+                lastSeenAt: new Date().toISOString()
+            };
+            ts.bins.push(binObj);
+            imeiToTenant.set(serial, tenantId);
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ADDED', target: serial, status: 'ALLOWED', ip, details: `${code} (${cat.name}, ${heightCm}cm) at ${lat},${lng}` });
+            wsBroadcast(tenantId, 'device_onboarding', { action: 'added', bin: binObj, overviewReport: buildOverviewReport(tenantId) });
+            return sendJson(res, 201, { ok: true, bin: binObj, totalBins: ts.bins.length }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    const delDevMatch = req.method === 'DELETE' ? pathname.match(/^\/api\/devices\/([^/]+)$/) : null;
+    if (delDevMatch) {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        const targetId = decodeURIComponent(delDevMatch[1]);
+        const idx = ts.bins.findIndex(b => String(b.id) === targetId || String(b.imei) === targetId || String(b.code) === targetId);
+        if (idx < 0) return sendJson(res, 404, { error: 'Device not found' }, req);
+        const removed = ts.bins.splice(idx, 1)[0];
+        if (removed?.imei) imeiToTenant.delete(removed.imei);
+        saveTenantsAndStates();
+        logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_DELETED', target: removed.imei || removed.code, status: 'ALLOWED', ip, details: `Removed ${removed.name}` });
+        return sendJson(res, 200, { ok: true, removed }, req);
+    }
+
     if (req.method === 'POST' && pathname === '/api/devices/pending/approve') {
         const actor = requirePermission(req, res, 'devices:write');
         if (!actor) return;
@@ -3842,6 +3923,80 @@ const server = http.createServer(async (req, res) => {
             allPermissions: ALL_PERMISSIONS,
             roleDefaults: ROLE_DEFAULT_PERMISSIONS
         }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/users') {
+        const actor = requirePermission(req, res, 'users:manage');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        try {
+            const body = await readJsonBody(req);
+            const name = cleanStr(body.name || '', 80);
+            const email = cleanStr(body.email || '', 120).toLowerCase();
+            const password = String(body.password || '');
+            const role = ROLE_DEFAULT_PERMISSIONS[body.role] ? body.role : 'Operator';
+            if (!name || !email || !email.includes('@')) {
+                return sendJson(res, 400, { error: 'Valid name and email are required' }, req);
+            }
+            if (password.length < 8) {
+                return sendJson(res, 400, { error: 'Password must be at least 8 characters' }, req);
+            }
+            if (usersStore.some(u => u.email.toLowerCase() === email)) {
+                return sendJson(res, 409, { error: `A user with email "${email}" already exists` }, req);
+            }
+            const targetTenant = (actor.canSwitchTenants && body.tenantId && tenantsStore.some(t => t.id === body.tenantId))
+                ? body.tenantId
+                : tenantId;
+            const now = new Date().toISOString();
+            const newUser = {
+                id: `u_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+                name,
+                email,
+                passwordHash: hashPassword(password),
+                role,
+                tenantId: targetTenant,
+                canSwitchTenants: Boolean(actor.canSwitchTenants && body.canSwitchTenants),
+                assignedDriverId: role === 'Driver' ? cleanStr(body.assignedDriverId || 'd1', 32) : null,
+                status: 'approved',
+                permissions: [...(ROLE_DEFAULT_PERMISSIONS[role] || ROLE_DEFAULT_PERMISSIONS.Operator)],
+                createdAt: now,
+                approvedAt: now,
+                approvedBy: actor.email
+            };
+            usersStore.push(newUser);
+            saveUsersStore();
+            logAudit({ tenantId: targetTenant, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'USER_CREATED_BY_ADMIN', target: email, status: 'ALLOWED', ip, details: `Created ${role} in ${targetTenant}` });
+            return sendJson(res, 201, { ok: true, user: sanitizeUserPublic(newUser) }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    const deleteUserMatch = req.method === 'DELETE' ? pathname.match(/^\/api\/admin\/users\/([^/]+)$/) : null;
+    if (deleteUserMatch) {
+        const actor = requirePermission(req, res, 'users:manage');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const targetId = decodeURIComponent(deleteUserMatch[1]);
+        const idx = usersStore.findIndex(u => u.id === targetId);
+        if (idx < 0) return sendJson(res, 404, { error: 'User not found' }, req);
+        const target = usersStore[idx];
+        if (target.id === actor.id) {
+            return sendJson(res, 400, { error: 'You cannot delete your own active account' }, req);
+        }
+        if (!actor.canSwitchTenants && (target.tenantId || 'tmg') !== tenantId) {
+            return sendJson(res, 403, { error: 'Cannot delete users belonging to another tenant' }, req);
+        }
+        const remainingAdmins = usersStore.filter(u => u.id !== target.id && u.role === 'Admin' && u.status === 'approved');
+        if (target.role === 'Admin' && remainingAdmins.length === 0) {
+            return sendJson(res, 400, { error: 'Cannot delete the last remaining active Administrator' }, req);
+        }
+        usersStore.splice(idx, 1);
+        saveUsersStore();
+        logAudit({ tenantId: target.tenantId || tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'USER_DELETED_BY_ADMIN', target: target.email, status: 'ALLOWED', ip, details: `Deleted user (${target.role})` });
+        return sendJson(res, 200, { ok: true, deletedId: target.id, deletedEmail: target.email }, req);
     }
 
     const approveMatch = req.method === 'POST' && pathname.match(/^\/api\/admin\/users\/([^/]+)\/approve$/);
