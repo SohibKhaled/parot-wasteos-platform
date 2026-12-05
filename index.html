@@ -3316,8 +3316,14 @@
                                     <input id="intSmtpPort" type="number" value="587" placeholder="Port (587 or 465)" class="apple-input px-2.5 py-1.5 text-xs font-mono">
                                     <input id="intSmtpUser" type="text" placeholder="SMTP Username / Email" class="apple-input px-2.5 py-1.5 text-xs">
                                     <input id="intSmtpPass" type="password" placeholder="SMTP App Password (Write-Only)" class="apple-input px-2.5 py-1.5 text-xs">
-                                    <input id="intSmtpFrom" type="email" placeholder="From Email (alerts@domain.com)" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intSmtpFrom" type="email" placeholder="From Email (SPF/DKIM aligned)" class="apple-input px-2.5 py-1.5 text-xs">
                                     <input id="intSmtpRecipients" type="text" placeholder="Alert Recipients (a@b.com, c@d.com)" class="apple-input px-2.5 py-1.5 text-xs">
+                                </div>
+                                <div class="text-[10.5px] text-sub">SPF &amp; DKIM: Click <b>Save</b> first, then ensure <b>From Email</b> matches your authenticated SMTP domain &amp; DNS SPF/DKIM records.</div>
+                                <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-hair/60">
+                                    <input id="testEmailReceiver" type="email" placeholder="Receiver Email to Test (e.g. receiver@domain.com)" class="apple-input flex-1 min-w-[200px] px-2.5 py-1.5 text-xs">
+                                    <button type="button" onclick="sendDirectTestEmail()" class="px-3 py-1.5 rounded-full bg-[#06B6D4] text-white text-[11px] font-bold hover:opacity-90"><i class="fa-solid fa-paper-plane me-1"></i>Send Test Email</button>
+                                    <span id="smtpTestResultLbl" class="text-[11px] font-medium text-sub"></span>
                                 </div>
                             </div>
 
@@ -3325,7 +3331,7 @@
                             <div class="soft-well p-3.5 space-y-3 border border-emerald-500/25">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div class="flex items-center gap-2">
-                                        <span class="font-bold text-main"><i class="fa-brands fa-whatsapp text-emerald-500 text-sm me-1"></i>WhatsApp Sender (QR Code Link)</span>
+                                        <span class="font-bold text-main"><i class="fa-brands fa-whatsapp text-emerald-500 text-sm me-1"></i>WhatsApp Sender (Real QR Code Link)</span>
                                         <span id="waQrStatusBadge" class="px-2 py-0.5 rounded-full bg-slate-500/15 text-sub font-bold text-[10px]">Disconnected</span>
                                     </div>
                                     <div class="flex items-center gap-2">
@@ -3338,22 +3344,27 @@
                                 </div>
 
                                 <div id="waQrPanel" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                                    <div class="sm:col-span-4 flex flex-col items-center justify-center p-2.5 rounded-2xl bg-white border border-hair min-h-[120px]">
-                                        <img id="waQrImage" alt="WhatsApp QR Code" class="hidden w-28 h-28 rounded-lg" />
-                                        <div id="waQrPlaceholder" class="text-center text-[11px] text-slate-500 px-2">Click <b>Connect via QR</b> to generate pairing code</div>
+                                    <div class="sm:col-span-4 flex flex-col items-center justify-center p-2.5 rounded-2xl bg-white border border-hair min-h-[136px]">
+                                        <img id="waQrImage" alt="WhatsApp QR Code" class="hidden w-32 h-32 rounded-lg" />
+                                        <div id="waQrPlaceholder" class="text-center text-[11px] text-slate-500 px-2">Click <b>Connect Sender via QR</b>, then scan from WhatsApp &rarr; Linked Devices</div>
                                     </div>
                                     <div class="sm:col-span-8 space-y-2">
                                         <div class="flex flex-wrap gap-1.5">
                                             <button type="button" onclick="startWhatsAppQrPairing()" class="px-3 py-1.5 rounded-full bg-emerald-500 text-white text-[11px] font-bold hover:opacity-90"><i class="fa-solid fa-qrcode me-1"></i>Connect Sender via QR</button>
-                                            <button type="button" id="waQrConfirmBtn" onclick="confirmWhatsAppQrLinked()" class="hidden px-3 py-1.5 rounded-full bg-[#153D6B] text-white text-[11px] font-bold">Confirm Scan &amp; Link</button>
                                             <button type="button" id="waQrDisconnectBtn" onclick="disconnectWhatsAppQr()" class="hidden px-3 py-1.5 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold">Disconnect</button>
                                         </div>
                                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                            <input id="intWaSenderPhone" type="tel" placeholder="Sender Phone (e.g. +2010...)" class="apple-input px-2.5 py-1.5 text-xs">
+                                            <input id="intWaSenderPhone" type="tel" readonly placeholder="Linked Sender Phone (auto after scan)" class="apple-input px-2.5 py-1.5 text-xs opacity-80">
                                             <input id="intWaRecipients" type="text" placeholder="Alert Recipients (+2010..., +2011...)" class="apple-input px-2.5 py-1.5 text-xs">
                                         </div>
-                                        <input id="intWaGatewayUrl" type="url" placeholder="Optional WAHA / Evolution Gateway URL (e.g. https://wa-bridge.up.railway.app)" class="apple-input w-full px-2.5 py-1.5 text-[11px]">
+                                        <input id="intWaGatewayUrl" type="url" placeholder="Optional External WAHA / Evolution Gateway URL" class="apple-input w-full px-2.5 py-1.5 text-[11px]">
                                     </div>
+                                </div>
+
+                                <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-hair/60">
+                                    <input id="testWaReceiver" type="tel" placeholder="Receiver WhatsApp (+2010...)" class="apple-input flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-mono">
+                                    <button type="button" onclick="sendDirectTestWhatsApp()" class="px-3 py-1.5 rounded-full bg-emerald-600 text-white text-[11px] font-bold hover:opacity-90"><i class="fa-brands fa-whatsapp me-1"></i>Send Test WhatsApp</button>
+                                    <span id="waTestResultLbl" class="text-[11px] font-medium text-sub"></span>
                                 </div>
 
                                 <div id="waMetaPanel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -6756,20 +6767,44 @@
             document.getElementById('waMetaPanel')?.classList.toggle('hidden', mode !== 'meta_cloud');
         }
 
+        let waQrPollTimer = null;
+        let waLastStatus = '';
+
+        function stopWaQrPolling() {
+            if (waQrPollTimer) {
+                clearInterval(waQrPollTimer);
+                waQrPollTimer = null;
+            }
+        }
+
+        function startWaQrPolling() {
+            stopWaQrPolling();
+            waQrPollTimer = setInterval(async () => {
+                try {
+                    const res = await apiFetch('/api/whatsapp/qr/status');
+                    if (!res.ok) return;
+                    const d = await res.json();
+                    renderWhatsAppQrUi(d);
+                } catch {}
+            }, 2500);
+        }
+
         function renderWhatsAppQrUi(wa) {
             if (!wa) return;
             const badge = document.getElementById('waQrStatusBadge');
             const img = document.getElementById('waQrImage');
             const ph = document.getElementById('waQrPlaceholder');
-            const confBtn = document.getElementById('waQrConfirmBtn');
             const discBtn = document.getElementById('waQrDisconnectBtn');
+            const senderInp = document.getElementById('intWaSenderPhone');
             const st = wa.sessionStatus || 'disconnected';
+            const qrSrc = wa.qrDataUrl || wa.qrSvgDataUrl || '';
             if (badge) {
-                badge.innerText = st === 'connected' ? `Connected: ${wa.connectedPhone || 'Linked'}` : st === 'qr_ready' ? 'Scan QR Ready' : 'Disconnected';
-                badge.className = `px-2 py-0.5 rounded-full font-bold text-[10px] ${st === 'connected' ? 'bg-emerald-500/15 text-emerald-500' : st === 'qr_ready' ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-500/15 text-sub'}`;
+                badge.innerText = st === 'connected' ? `Connected: ${wa.connectedPhone || 'Linked'}` : st === 'qr_ready' ? 'Scan QR with Phone' : st === 'connecting' ? 'Connecting...' : 'Disconnected';
+                badge.className = `px-2 py-0.5 rounded-full font-bold text-[10px] ${st === 'connected' ? 'bg-emerald-500/15 text-emerald-500' : (st === 'qr_ready' || st === 'connecting') ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-500/15 text-sub'}`;
             }
-            if (wa.qrSvgDataUrl && st === 'qr_ready') {
-                if (img) { img.src = wa.qrSvgDataUrl; img.classList.remove('hidden'); }
+            if (senderInp && wa.connectedPhone) senderInp.value = wa.connectedPhone;
+            if (qrSrc && st === 'qr_ready') {
+                if (img) { img.src = qrSrc; img.classList.remove('hidden'); }
                 if (ph) ph.classList.add('hidden');
             } else {
                 if (img) img.classList.add('hidden');
@@ -6777,52 +6812,109 @@
                     ph.classList.remove('hidden');
                     ph.innerHTML = st === 'connected'
                         ? `<div class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check text-xl block mb-1"></i>Linked: ${escapeHtml(wa.connectedPhone || 'Active')}</div>`
-                        : 'Click <b>Connect Sender via QR</b> to generate pairing code';
+                        : st === 'connecting'
+                            ? '<div class="text-amber-600 font-semibold">Generating WhatsApp QR...</div>'
+                            : 'Click <b>Connect Sender via QR</b>, then scan from WhatsApp &rarr; Linked Devices';
                 }
             }
-            confBtn?.classList.toggle('hidden', st !== 'qr_ready');
             discBtn?.classList.toggle('hidden', st === 'disconnected');
+
+            if (st === 'qr_ready' || st === 'connecting') {
+                if (!waQrPollTimer) startWaQrPolling();
+            } else {
+                stopWaQrPolling();
+                if (st === 'connected' && waLastStatus && waLastStatus !== 'connected') {
+                    showToast(`WhatsApp linked successfully (${wa.connectedPhone || 'Active'})`, 'success');
+                }
+            }
+            waLastStatus = st;
         }
 
         async function startWhatsAppQrPairing() {
             try {
                 const gatewayUrl = document.getElementById('intWaGatewayUrl')?.value?.trim() || '';
+                const ph = document.getElementById('waQrPlaceholder');
+                if (ph) { ph.classList.remove('hidden'); ph.innerHTML = '<div class="text-amber-600 font-semibold">Connecting to WhatsApp Web...</div>'; }
                 const res = await apiFetch('/api/whatsapp/qr/start', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ gatewayUrl })
+                    body: JSON.stringify({ gatewayUrl, reset: true })
                 });
                 const d = await res.json();
                 if (!res.ok) return showToast(d.error || 'Failed to start WhatsApp QR session', 'error');
                 renderWhatsAppQrUi(d);
-                showToast('Scan the WhatsApp QR code with your sender phone, then confirm link', 'info');
-            } catch (e) {}
-        }
-
-        async function confirmWhatsAppQrLinked() {
-            try {
-                const phone = document.getElementById('intWaSenderPhone')?.value?.trim() || '+201000000000';
-                const res = await apiFetch('/api/whatsapp/qr/confirm', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ phone, name: 'PAROT Dispatch Sender' })
-                });
-                const d = await res.json();
-                if (!res.ok) return showToast(d.error || 'Failed to confirm WhatsApp link', 'error');
-                renderWhatsAppQrUi(d);
-                showToast(`WhatsApp sender linked (${d.connectedPhone})`, 'success');
+                if (d.sessionStatus === 'qr_ready') {
+                    showToast('Scan the QR code from WhatsApp -> Linked Devices -> Link a Device', 'info');
+                }
             } catch (e) {}
         }
 
         async function disconnectWhatsAppQr() {
             try {
+                stopWaQrPolling();
                 const res = await apiFetch('/api/whatsapp/qr/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
                 const d = await res.json();
                 if (res.ok) {
+                    const senderInp = document.getElementById('intWaSenderPhone');
+                    if (senderInp) senderInp.value = '';
                     renderWhatsAppQrUi(d);
                     showToast('WhatsApp sender disconnected', 'info');
                 }
             } catch (e) {}
+        }
+
+        async function sendDirectTestEmail() {
+            const lbl = document.getElementById('smtpTestResultLbl');
+            const to = (document.getElementById('testEmailReceiver')?.value || '').trim()
+                || (document.getElementById('intSmtpRecipients')?.value || '').split(',')[0]?.trim();
+            if (!to) {
+                showToast('Enter a receiver email address first', 'error');
+                return;
+            }
+            if (lbl) { lbl.className = 'text-[11px] font-medium text-amber-500'; lbl.innerText = 'Sending via SMTP...'; }
+            try {
+                const res = await apiFetch('/api/notifications/test-email', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ to })
+                });
+                const d = await res.json();
+                if (!res.ok) {
+                    if (lbl) { lbl.className = 'text-[11px] font-medium text-rose-500'; lbl.innerText = d.error || 'SMTP failed'; }
+                    return showToast(d.error || 'Failed to send test email', 'error');
+                }
+                if (lbl) { lbl.className = 'text-[11px] font-semibold text-emerald-500'; lbl.innerText = `Sent from ${d.from} to ${d.to}`; }
+                showToast(`Real email delivered to ${d.to}`, 'success');
+            } catch (e) {
+                if (lbl) { lbl.className = 'text-[11px] font-medium text-rose-500'; lbl.innerText = 'Network error'; }
+            }
+        }
+
+        async function sendDirectTestWhatsApp() {
+            const lbl = document.getElementById('waTestResultLbl');
+            const to = (document.getElementById('testWaReceiver')?.value || '').trim()
+                || (document.getElementById('intWaRecipients')?.value || '').split(',')[0]?.trim();
+            if (!to) {
+                showToast('Enter a receiver WhatsApp number (+2010...) first', 'error');
+                return;
+            }
+            if (lbl) { lbl.className = 'text-[11px] font-medium text-amber-500'; lbl.innerText = 'Sending via WhatsApp...'; }
+            try {
+                const res = await apiFetch('/api/notifications/test-whatsapp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ to })
+                });
+                const d = await res.json();
+                if (!res.ok) {
+                    if (lbl) { lbl.className = 'text-[11px] font-medium text-rose-500'; lbl.innerText = d.error || 'WhatsApp send failed'; }
+                    return showToast(d.error || 'Failed to send test WhatsApp', 'error');
+                }
+                if (lbl) { lbl.className = 'text-[11px] font-semibold text-emerald-500'; lbl.innerText = `Sent to ${d.to} (${d.sender || 'Linked'})`; }
+                showToast(`Real WhatsApp sent to ${d.to}`, 'success');
+            } catch (e) {
+                if (lbl) { lbl.className = 'text-[11px] font-medium text-rose-500'; lbl.innerText = 'Network error'; }
+            }
         }
 
         async function sendTestAlarmNotifications() {

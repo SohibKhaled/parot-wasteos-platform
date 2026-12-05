@@ -8,5 +8,9 @@
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.2",
+    "qrcode": "^1.5.4"
   }
 }
