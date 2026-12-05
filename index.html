@@ -1146,8 +1146,14 @@
                             <input id="addDevDepthCm" type="number" min="30" max="400" value="120" class="apple-input w-full px-3 py-2 text-xs font-mono">
                         </div>
                         <div>
-                            <label for="addDevOfflineMin" class="block text-sub font-semibold mb-1">Offline (min)</label>
-                            <input id="addDevOfflineMin" type="number" min="5" max="1440" value="30" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                            <label for="addDevOfflineMin" class="block text-sub font-semibold mb-1">Heartbeat Window</label>
+                            <select id="addDevOfflineMin" class="apple-input w-full px-2.5 py-2 text-xs font-semibold">
+                                <option value="1440" selected>24 Hours (1440m)</option>
+                                <option value="720">12 Hours (720m)</option>
+                                <option value="360">6 Hours (360m)</option>
+                                <option value="60">1 Hour (60m)</option>
+                                <option value="30">30 Minutes</option>
+                            </select>
                         </div>
                     </div>
                 </div>
@@ -1410,7 +1416,7 @@
 
                 <!-- Right Controls: AI Chatbot + Activity Story + Customize + Alerts + Theme -->
                 <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 sm:order-3">
-                    <button type="button" onclick="switchTab('security')" class="hidden md:inline-flex px-3 py-1.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 text-[11px] font-bold items-center gap-1.5 hover:opacity-85" aria-label="CST and OWASP Compliance">
+                    <button type="button" id="topbarCstBtn" onclick="switchTab('security')" class="hidden md:inline-flex px-3 py-1.5 rounded-full bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 text-[11px] font-bold items-center gap-1.5 hover:opacity-85" aria-label="CST and OWASP Compliance">
                         <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                         <span>CST 100%</span>
                     </button>
@@ -3292,18 +3298,67 @@
                                     <input id="intSmsUser" type="text" placeholder="SMSMisr username" class="apple-input w-full px-2.5 py-2 text-xs">
                                 </div>
                                 <div>
-                                    <label for="intWaPhoneId" class="block text-sub font-semibold mb-1">Meta WhatsApp Phone ID</label>
-                                    <input id="intWaPhoneId" type="text" placeholder="Phone Number ID" class="apple-input w-full px-2.5 py-2 text-xs">
+                                    <label for="intTcpAllowIps" class="block text-sub font-semibold mb-1">TCP Carrier IP Allowlist</label>
+                                    <input id="intTcpAllowIps" type="text" placeholder="e.g. 41.32., 197.50." class="apple-input w-full px-2.5 py-2 text-xs font-mono">
                                 </div>
                             </div>
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                <div>
-                                    <label for="intSmtpHost" class="block text-sub font-semibold mb-1">SMTP Host (Email)</label>
-                                    <input id="intSmtpHost" type="text" placeholder="smtp.domain.com" class="apple-input w-full px-2.5 py-2 text-xs">
+
+                            <!-- Real SMTP Email Alarm Configuration -->
+                            <div class="soft-well p-3.5 space-y-2.5 border border-hair">
+                                <div class="flex items-center justify-between">
+                                    <span class="font-bold text-main"><i class="fa-solid fa-envelope text-[#06B6D4] me-1.5"></i>SMTP Email Sending (On Alarm Trigger)</span>
+                                    <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer">
+                                        <input id="intSmtpEnabled" type="checkbox" class="accent-[#153D6B]"><span>Enable Email</span>
+                                    </label>
                                 </div>
-                                <div>
-                                    <label for="intTcpAllowIps" class="block text-sub font-semibold mb-1">TCP Sensor Carrier / APN IP Allowlist</label>
-                                    <input id="intTcpAllowIps" type="text" placeholder="e.g. 41.32., 197.50. (empty = allow all)" class="apple-input w-full px-2.5 py-2 text-xs font-mono">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <input id="intSmtpHost" type="text" placeholder="SMTP Host (e.g. smtp.gmail.com)" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intSmtpPort" type="number" value="587" placeholder="Port (587 or 465)" class="apple-input px-2.5 py-1.5 text-xs font-mono">
+                                    <input id="intSmtpUser" type="text" placeholder="SMTP Username / Email" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intSmtpPass" type="password" placeholder="SMTP App Password (Write-Only)" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intSmtpFrom" type="email" placeholder="From Email (alerts@domain.com)" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intSmtpRecipients" type="text" placeholder="Alert Recipients (a@b.com, c@d.com)" class="apple-input px-2.5 py-1.5 text-xs">
+                                </div>
+                            </div>
+
+                            <!-- WhatsApp Sender Connection via QR Code (+ Meta Cloud API option) -->
+                            <div class="soft-well p-3.5 space-y-3 border border-emerald-500/25">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="font-bold text-main"><i class="fa-brands fa-whatsapp text-emerald-500 text-sm me-1"></i>WhatsApp Sender (QR Code Link)</span>
+                                        <span id="waQrStatusBadge" class="px-2 py-0.5 rounded-full bg-slate-500/15 text-sub font-bold text-[10px]">Disconnected</span>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <select id="intWaMode" onchange="toggleWaModeFields()" class="apple-input px-2 py-1 text-[11px] font-semibold">
+                                            <option value="qr_web">QR Code Web Session</option>
+                                            <option value="meta_cloud">Meta Cloud API</option>
+                                        </select>
+                                        <button type="button" onclick="sendTestAlarmNotifications()" class="px-2.5 py-1 rounded-full bg-[#153D6B] text-white text-[10.5px] font-bold hover:opacity-90">Test Email &amp; WA</button>
+                                    </div>
+                                </div>
+
+                                <div id="waQrPanel" class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                                    <div class="sm:col-span-4 flex flex-col items-center justify-center p-2.5 rounded-2xl bg-white border border-hair min-h-[120px]">
+                                        <img id="waQrImage" alt="WhatsApp QR Code" class="hidden w-28 h-28 rounded-lg" />
+                                        <div id="waQrPlaceholder" class="text-center text-[11px] text-slate-500 px-2">Click <b>Connect via QR</b> to generate pairing code</div>
+                                    </div>
+                                    <div class="sm:col-span-8 space-y-2">
+                                        <div class="flex flex-wrap gap-1.5">
+                                            <button type="button" onclick="startWhatsAppQrPairing()" class="px-3 py-1.5 rounded-full bg-emerald-500 text-white text-[11px] font-bold hover:opacity-90"><i class="fa-solid fa-qrcode me-1"></i>Connect Sender via QR</button>
+                                            <button type="button" id="waQrConfirmBtn" onclick="confirmWhatsAppQrLinked()" class="hidden px-3 py-1.5 rounded-full bg-[#153D6B] text-white text-[11px] font-bold">Confirm Scan &amp; Link</button>
+                                            <button type="button" id="waQrDisconnectBtn" onclick="disconnectWhatsAppQr()" class="hidden px-3 py-1.5 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold">Disconnect</button>
+                                        </div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <input id="intWaSenderPhone" type="tel" placeholder="Sender Phone (e.g. +2010...)" class="apple-input px-2.5 py-1.5 text-xs">
+                                            <input id="intWaRecipients" type="text" placeholder="Alert Recipients (+2010..., +2011...)" class="apple-input px-2.5 py-1.5 text-xs">
+                                        </div>
+                                        <input id="intWaGatewayUrl" type="url" placeholder="Optional WAHA / Evolution Gateway URL (e.g. https://wa-bridge.up.railway.app)" class="apple-input w-full px-2.5 py-1.5 text-[11px]">
+                                    </div>
+                                </div>
+
+                                <div id="waMetaPanel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    <input id="intWaPhoneId" type="text" placeholder="Meta WhatsApp Phone Number ID" class="apple-input px-2.5 py-1.5 text-xs">
+                                    <input id="intWaAccessToken" type="password" placeholder="Meta Access Token (Write-Only)" class="apple-input px-2.5 py-1.5 text-xs">
                                 </div>
                             </div>
                         </div>
@@ -3869,16 +3924,19 @@
 
         function applyRoleNavVisibility(role) {
             const isDriver = role === 'Driver';
+            const isSuper = Boolean(activeUser?.isSuperAdmin);
             document.getElementById('nav-dashboard')?.classList.toggle('hidden', isDriver);
             document.getElementById('nav-bins')?.classList.toggle('hidden', isDriver);
             document.getElementById('nav-routes')?.classList.toggle('hidden', isDriver);
             document.getElementById('nav-schedules')?.classList.toggle('hidden', isDriver);
             document.getElementById('nav-alerts')?.classList.toggle('hidden', isDriver || !hasUiPermission('alerts:read'));
             document.getElementById('nav-analytics')?.classList.toggle('hidden', isDriver);
-            document.getElementById('nav-integrations')?.classList.toggle('hidden', isDriver || (!hasUiPermission('downlink:send') && !hasUiPermission('devices:write')));
-            document.getElementById('nav-enterprise')?.classList.toggle('hidden', isDriver || (!hasUiPermission('backup:read') && !hasUiPermission('backup:manage')));
-            document.getElementById('nav-security')?.classList.toggle('hidden', isDriver || (!hasUiPermission('users:manage') && !hasUiPermission('audit:read') && !hasUiPermission('backup:read')));
-            document.getElementById('nav-settings')?.classList.toggle('hidden', isDriver || !hasUiPermission('prefs:write'));
+            // Hide SLA, Security & API Docs behind Super Admin privilege
+            document.getElementById('nav-integrations')?.classList.toggle('hidden', !isSuper);
+            document.getElementById('nav-enterprise')?.classList.toggle('hidden', !isSuper);
+            document.getElementById('nav-security')?.classList.toggle('hidden', !isSuper);
+            const cstBtn = document.getElementById('topbarCstBtn');
+            if (cstBtn) cstBtn.style.display = isSuper ? '' : 'none';
             const simBtns = document.getElementById('supervisorSimControls');
             if (simBtns) simBtns.classList.toggle('opacity-95', isDriver);
             if (isDriver) {
@@ -3975,7 +4033,7 @@
                     renderAdminLocMarkers();
                 }
                 if (data.overviewReport) renderOverviewReporting(data.overviewReport);
-                if (hasUiPermission('users:manage') || hasUiPermission('audit:read')) {
+                if (activeUser?.isSuperAdmin) {
                     setTimeout(() => { loadSecurityTabData().catch(() => {}); }, 200);
                 }
             } catch (e) {}
@@ -4568,7 +4626,8 @@
             document.getElementById('inspTilt').innerText = isBinTilted(b) ? (isAr ? `مائلة (${b.angle}°)` : `Tilted (${b.angle}°)`) : (isAr ? 'مستقيمة' : 'Upright');
             const sig = signalQualityLabel(b.rssi);
             const sigLabel = isAr ? (sig.label === 'Strong' ? 'قوية' : sig.label === 'Good' ? 'جيدة' : 'مقبولة') : sig.label;
-            document.getElementById('inspSig').innerText = `${sigLabel} • ${batteryText(b)}`;
+            const hbInfo = formatHeartbeatStatus(b, isAr);
+            document.getElementById('inspSig').innerText = `${sigLabel} • ${batteryText(b)} (${hbInfo.short})`;
 
             const badge = document.getElementById('inspStatusBadge');
             const whyEl = document.getElementById('inspWhyText');
@@ -5170,6 +5229,32 @@
             renderBinsTable();
         }
 
+        function formatHeartbeatStatus(b, isAr = currentLang === 'ar') {
+            const hbMin = Number(b.heartbeatIntervalMinutes) || Number(b.offlineMinutes) || 1440;
+            const hbLbl = hbMin >= 60 && hbMin % 60 === 0 ? `${hbMin / 60}h` : `${hbMin}m`;
+            const deadlineMs = b.nextPulseDeadlineAt
+                ? Date.parse(b.nextPulseDeadlineAt)
+                : (b.lastSeenAt ? Date.parse(b.lastSeenAt) + hbMin * 60000 : Date.now() + hbMin * 60000);
+            const remMs = deadlineMs - Date.now();
+            const isOff = Boolean(b.offline) || remMs <= 0;
+            if (isOff) {
+                return {
+                    online: false,
+                    short: isAr ? `أوفلاين (فقد نبضة ${hbLbl})` : `Offline (missed ${hbLbl})`,
+                    html: `<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10.5px] font-bold">Offline • Missed ${hbLbl}</span>`
+                };
+            }
+            const remMin = Math.max(1, Math.round(remMs / 60000));
+            const h = Math.floor(remMin / 60);
+            const m = remMin % 60;
+            const remTxt = h > 0 ? `${h}h ${m}m` : `${m}m`;
+            return {
+                online: true,
+                short: isAr ? `أونلاين • النبضة التالية خلال ${remTxt}` : `Online • Next in ${remTxt}`,
+                html: `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10.5px] font-bold">Online (${hbLbl})</span> <span class="text-[10.5px] text-dim tnum">next ${remTxt}</span>`
+            };
+        }
+
         function renderBinsTable() {
             const q = (document.getElementById('binsSearchInput')?.value || '').toLowerCase();
             let list = getScopedBins().filter(b => !q || b.code.toLowerCase().includes(q) || b.street.toLowerCase().includes(q) || b.name.toLowerCase().includes(q));
@@ -5189,6 +5274,7 @@
             document.getElementById('binsTableBody').innerHTML = list.slice(0, 60).map(b => {
                 const sig = signalQualityLabel(b.rssi);
                 const pos = isBinTilted(b) ? '<span class="text-[#A78BFA] font-bold">Tilted</span>' : 'Upright';
+                const hb = formatHeartbeatStatus(b);
                 return `<tr>
                     <td class="font-bold text-main">${b.name}</td>
                     <td class="text-sub">${b.category}</td>
@@ -5197,7 +5283,7 @@
                     <td>${pos}</td>
                     <td class="font-semibold ${sig.cls}">${sig.label}</td>
                     <td>${batteryText(b)}</td>
-                    <td class="text-dim">${b.lastSeen} min ago</td>
+                    <td class="whitespace-nowrap">${hb.html}</td>
                 </tr>`;
             }).join('') || '<tr><td colspan="8" class="text-center text-dim py-6">No smart bins match this filter.</td></tr>';
         }
@@ -6664,6 +6750,91 @@
                 if (res.ok) showToast('Saved your notification channel opt-in settings', 'success');
             } catch (e) {}
         }
+        function toggleWaModeFields() {
+            const mode = document.getElementById('intWaMode')?.value || 'qr_web';
+            document.getElementById('waQrPanel')?.classList.toggle('hidden', mode !== 'qr_web');
+            document.getElementById('waMetaPanel')?.classList.toggle('hidden', mode !== 'meta_cloud');
+        }
+
+        function renderWhatsAppQrUi(wa) {
+            if (!wa) return;
+            const badge = document.getElementById('waQrStatusBadge');
+            const img = document.getElementById('waQrImage');
+            const ph = document.getElementById('waQrPlaceholder');
+            const confBtn = document.getElementById('waQrConfirmBtn');
+            const discBtn = document.getElementById('waQrDisconnectBtn');
+            const st = wa.sessionStatus || 'disconnected';
+            if (badge) {
+                badge.innerText = st === 'connected' ? `Connected: ${wa.connectedPhone || 'Linked'}` : st === 'qr_ready' ? 'Scan QR Ready' : 'Disconnected';
+                badge.className = `px-2 py-0.5 rounded-full font-bold text-[10px] ${st === 'connected' ? 'bg-emerald-500/15 text-emerald-500' : st === 'qr_ready' ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-500/15 text-sub'}`;
+            }
+            if (wa.qrSvgDataUrl && st === 'qr_ready') {
+                if (img) { img.src = wa.qrSvgDataUrl; img.classList.remove('hidden'); }
+                if (ph) ph.classList.add('hidden');
+            } else {
+                if (img) img.classList.add('hidden');
+                if (ph) {
+                    ph.classList.remove('hidden');
+                    ph.innerHTML = st === 'connected'
+                        ? `<div class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check text-xl block mb-1"></i>Linked: ${escapeHtml(wa.connectedPhone || 'Active')}</div>`
+                        : 'Click <b>Connect Sender via QR</b> to generate pairing code';
+                }
+            }
+            confBtn?.classList.toggle('hidden', st !== 'qr_ready');
+            discBtn?.classList.toggle('hidden', st === 'disconnected');
+        }
+
+        async function startWhatsAppQrPairing() {
+            try {
+                const gatewayUrl = document.getElementById('intWaGatewayUrl')?.value?.trim() || '';
+                const res = await apiFetch('/api/whatsapp/qr/start', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ gatewayUrl })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to start WhatsApp QR session', 'error');
+                renderWhatsAppQrUi(d);
+                showToast('Scan the WhatsApp QR code with your sender phone, then confirm link', 'info');
+            } catch (e) {}
+        }
+
+        async function confirmWhatsAppQrLinked() {
+            try {
+                const phone = document.getElementById('intWaSenderPhone')?.value?.trim() || '+201000000000';
+                const res = await apiFetch('/api/whatsapp/qr/confirm', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ phone, name: 'PAROT Dispatch Sender' })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to confirm WhatsApp link', 'error');
+                renderWhatsAppQrUi(d);
+                showToast(`WhatsApp sender linked (${d.connectedPhone})`, 'success');
+            } catch (e) {}
+        }
+
+        async function disconnectWhatsAppQr() {
+            try {
+                const res = await apiFetch('/api/whatsapp/qr/disconnect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (res.ok) {
+                    renderWhatsAppQrUi(d);
+                    showToast('WhatsApp sender disconnected', 'info');
+                }
+            } catch (e) {}
+        }
+
+        async function sendTestAlarmNotifications() {
+            try {
+                const res = await apiFetch('/api/notifications/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Test notification failed', 'error');
+                const summary = (d.logs || []).slice(0, 4).map(l => `${l.channel}:${l.status}`).join(' | ');
+                showToast(`Alert Test: ${summary || 'Logged'}`, 'success');
+            } catch (e) {}
+        }
+
         async function loadIntegrationsAdmin() {
             try {
                 const res = await apiFetch('/api/admin/integrations');
@@ -6676,13 +6847,33 @@
                     if (document.getElementById('intAiKey') && d.ai.keyConfigured) document.getElementById('intAiKey').placeholder = '•••••••• (encrypted)';
                 }
                 if (d.smsmisr && document.getElementById('intSmsUser')) document.getElementById('intSmsUser').value = d.smsmisr.username || '';
-                if (d.whatsapp && document.getElementById('intWaPhoneId')) document.getElementById('intWaPhoneId').value = d.whatsapp.phoneNumberId || '';
-                if (d.smtp && document.getElementById('intSmtpHost')) document.getElementById('intSmtpHost').value = d.smtp.host || '';
+                if (d.whatsapp) {
+                    if (document.getElementById('intWaMode')) document.getElementById('intWaMode').value = d.whatsapp.mode || 'qr_web';
+                    toggleWaModeFields();
+                    if (document.getElementById('intWaPhoneId')) document.getElementById('intWaPhoneId').value = d.whatsapp.phoneNumberId || '';
+                    if (document.getElementById('intWaGatewayUrl')) document.getElementById('intWaGatewayUrl').value = d.whatsapp.gatewayUrl || '';
+                    if (document.getElementById('intWaSenderPhone')) document.getElementById('intWaSenderPhone').value = d.whatsapp.connectedPhone || '';
+                    if (document.getElementById('intWaRecipients')) document.getElementById('intWaRecipients').value = d.whatsapp.alertRecipients || '';
+                    const qrRes = await apiFetch('/api/whatsapp/qr/status');
+                    if (qrRes.ok) renderWhatsAppQrUi(await qrRes.json());
+                }
+                if (d.smtp) {
+                    if (document.getElementById('intSmtpEnabled')) document.getElementById('intSmtpEnabled').checked = Boolean(d.smtp.enabled);
+                    if (document.getElementById('intSmtpHost')) document.getElementById('intSmtpHost').value = d.smtp.host || '';
+                    if (document.getElementById('intSmtpPort')) document.getElementById('intSmtpPort').value = d.smtp.port || 587;
+                    if (document.getElementById('intSmtpUser')) document.getElementById('intSmtpUser').value = d.smtp.user || '';
+                    if (document.getElementById('intSmtpFrom')) document.getElementById('intSmtpFrom').value = d.smtp.from || '';
+                    if (document.getElementById('intSmtpRecipients')) document.getElementById('intSmtpRecipients').value = d.smtp.alertRecipients || '';
+                    if (document.getElementById('intSmtpPass') && d.smtp.passConfigured) document.getElementById('intSmtpPass').placeholder = '•••••••• (encrypted)';
+                }
                 if (document.getElementById('intTcpAllowIps')) document.getElementById('intTcpAllowIps').value = d.tcpAllowedIps || '';
             } catch (e) {}
         }
         async function saveAdminIntegrations() {
             try {
+                const smtpHost = document.getElementById('intSmtpHost')?.value?.trim() || '';
+                const smtpEnabled = Boolean(document.getElementById('intSmtpEnabled')?.checked || smtpHost);
+                const waMode = document.getElementById('intWaMode')?.value || 'qr_web';
                 const payload = {
                     ai: {
                         mode: document.getElementById('intAiMode')?.value || 'disabled',
@@ -6691,13 +6882,28 @@
                         apiKey: document.getElementById('intAiKey')?.value?.trim() || ''
                     },
                     smsmisr: { enabled: Boolean(document.getElementById('intSmsUser')?.value?.trim()), username: document.getElementById('intSmsUser')?.value?.trim() || '' },
-                    whatsapp: { enabled: Boolean(document.getElementById('intWaPhoneId')?.value?.trim()), phoneNumberId: document.getElementById('intWaPhoneId')?.value?.trim() || '' },
-                    smtp: { enabled: Boolean(document.getElementById('intSmtpHost')?.value?.trim()), host: document.getElementById('intSmtpHost')?.value?.trim() || '' },
+                    whatsapp: {
+                        enabled: true,
+                        mode: waMode,
+                        gatewayUrl: document.getElementById('intWaGatewayUrl')?.value?.trim() || '',
+                        alertRecipients: document.getElementById('intWaRecipients')?.value?.trim() || '',
+                        phoneNumberId: document.getElementById('intWaPhoneId')?.value?.trim() || '',
+                        accessToken: document.getElementById('intWaAccessToken')?.value?.trim() || ''
+                    },
+                    smtp: {
+                        enabled: smtpEnabled,
+                        host: smtpHost,
+                        port: Number(document.getElementById('intSmtpPort')?.value) || 587,
+                        user: document.getElementById('intSmtpUser')?.value?.trim() || '',
+                        pass: document.getElementById('intSmtpPass')?.value?.trim() || '',
+                        from: document.getElementById('intSmtpFrom')?.value?.trim() || '',
+                        alertRecipients: document.getElementById('intSmtpRecipients')?.value?.trim() || ''
+                    },
                     tcpAllowedIps: document.getElementById('intTcpAllowIps')?.value?.trim() || ''
                 };
                 const res = await apiFetch('/api/admin/integrations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-                if (res.ok) showToast('Encrypted integrations saved cleanly', 'success');
-                else showToast('Requires Admin permission (prefs:write)', 'error');
+                if (res.ok) showToast('Encrypted Email, WhatsApp QR & AI integrations saved', 'success');
+                else showToast('Requires Super Admin privilege', 'error');
             } catch (e) {}
         }
         async function runAutoScheduleNow() {
@@ -8096,6 +8302,10 @@
         // 12. NAVIGATION, I18N & TOASTS
         // ==========================================
         function switchTab(tabId) {
+            if (['integrations', 'enterprise', 'security'].includes(tabId) && !activeUser?.isSuperAdmin) {
+                showToast(currentLang === 'ar' ? 'هذه الصفحة مخصصة للسوبر أدمن فقط' : 'Restricted: Super Admin privilege required', 'error');
+                return;
+            }
             const applyDom = () => {
                 document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
                 document.querySelectorAll('.nav-btn').forEach(b => b.removeAttribute('aria-current'));

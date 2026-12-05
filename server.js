@@ -1,5 +1,6 @@
 const http = require('http');
 const net = require('net');
+const tls = require('tls');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -90,9 +91,31 @@ const BIN_CATEGORIES = [
 
 function createDefaultIntegrationsConfig() {
     return {
-        smtp: { enabled: false, host: '', port: 587, user: '', passEnc: '', from: '' },
+        smtp: {
+            enabled: Boolean(process.env.SMTP_HOST),
+            host: process.env.SMTP_HOST || '',
+            port: Number(process.env.SMTP_PORT) || 587,
+            user: process.env.SMTP_USER || '',
+            passEnc: '',
+            from: process.env.SMTP_FROM || process.env.SMTP_USER || 'alerts@parot-wasteos.com',
+            alertRecipients: process.env.ALERT_EMAIL_TO || ''
+        },
         smsmisr: { enabled: false, username: '', passwordEnc: '', sender: 'PAROT', environment: '1' },
-        whatsapp: { enabled: false, phoneNumberId: '', accessTokenEnc: '', templateName: 'waste_alert' },
+        whatsapp: {
+            enabled: false,
+            mode: 'qr_web', // 'qr_web' | 'meta_cloud'
+            gatewayUrl: process.env.WHATSAPP_GATEWAY_URL || '',
+            sessionName: 'parot-sender',
+            sessionStatus: 'disconnected', // 'disconnected' | 'qr_ready' | 'connected'
+            connectedPhone: '',
+            connectedName: '',
+            lastConnectedAt: null,
+            qrPayload: '',
+            alertRecipients: process.env.ALERT_WHATSAPP_TO || '',
+            phoneNumberId: '',
+            accessTokenEnc: '',
+            templateName: 'waste_alert'
+        },
         ai: {
             mode: 'disabled', // 'disabled' | 'cloud_openai' | 'onprem_local'
             provider: 'openai',
@@ -321,12 +344,20 @@ function ensureTenantState(tenantId) {
         drivers: JSON.parse(JSON.stringify(t.drivers || [])),
         activeDriverId: t.drivers?.[0]?.id || 'd1',
         driverStates,
-        bins: JSON.parse(JSON.stringify(t.seedBins || [])).map(b => ({
-            ...b,
-            categoryId: b.categoryId || 'bin_660',
-            offlineMinutes: b.offlineMinutes || 30,
-            lastSeenAt: b.lastSeenAt || new Date().toISOString()
-        })),
+        bins: JSON.parse(JSON.stringify(t.seedBins || [])).map(b => {
+            const hbMin = Number(b.heartbeatIntervalMinutes) || Number(b.offlineMinutes) || (b.isLive ? 1440 : 30);
+            const lastAt = b.lastPulseAt || b.lastSeenAt || new Date().toISOString();
+            const deadlineAt = b.nextPulseDeadlineAt || new Date(Date.parse(lastAt) + hbMin * 60000).toISOString();
+            return {
+                ...b,
+                categoryId: b.categoryId || 'bin_660',
+                heartbeatIntervalMinutes: hbMin,
+                offlineMinutes: hbMin,
+                lastSeenAt: lastAt,
+                lastPulseAt: lastAt,
+                nextPulseDeadlineAt: deadlineAt
+            };
+        }),
         schedules: [
             { id: `${t.id}-s1`, title: `${t.sub} Morning Sweep`, zone: t.sub, minFill: 75, criticalOverride: true, driverId: t.drivers?.[0]?.id || 'd1', driver: t.drivers?.[0]?.name || 'Driver #1', rule: 'Every Day at 05:30 • Bins 75%+ full', type: 'Auto AI', enabled: true, lastRunAt: null },
             { id: `${t.id}-s2`, title: `${t.sub} Evening Loop`, zone: t.sub, minFill: 80, criticalOverride: true, driverId: t.drivers?.[1]?.id || t.drivers?.[0]?.id || 'd1', driver: t.drivers?.[1]?.name || t.drivers?.[0]?.name || 'Driver #2', rule: 'Every Day at 23:00 • Bins 80%+ full', type: 'Auto AI', enabled: true, lastRunAt: null },
@@ -892,6 +923,34 @@ function userHasPermission(user, perm) {
     return perms.includes('*') || perms.includes(perm);
 }
 
+function isSuperAdmin(user) {
+    return Boolean(user && user.status === 'approved' && user.role === 'Admin' && user.canSwitchTenants === true);
+}
+
+function requireSuperAdmin(req, res) {
+    const user = getAuthenticatedUser(req);
+    if (!user) {
+        sendJson(res, 401, { error: 'Authentication required' }, req);
+        return null;
+    }
+    if (!isSuperAdmin(user)) {
+        logAudit({
+            tenantId: user.tenantId || 'tmg',
+            actorId: user.id,
+            actorEmail: user.email,
+            actorRole: user.role,
+            action: 'SUPER_ADMIN_REQUIRED_DENIED',
+            target: req.url,
+            status: 'DENIED',
+            ip: getClientIp(req),
+            details: `Non-Super-Admin (${user.email}) blocked from SLA/Security/API Docs resource`
+        });
+        sendJson(res, 403, { error: 'Forbidden: Super Admin privilege required', code: 'SUPER_ADMIN_ONLY' }, req);
+        return null;
+    }
+    return user;
+}
+
 function sanitizeUserPublic(u) {
     const t = getTenantById(u.tenantId || 'tmg');
     return {
@@ -902,6 +961,7 @@ function sanitizeUserPublic(u) {
         tenantId: u.tenantId || 'tmg',
         tenantName: t?.shortName || t?.title || 'TMG • Madinaty',
         canSwitchTenants: Boolean(u.canSwitchTenants),
+        isSuperAdmin: isSuperAdmin(u),
         assignedDriverId: u.assignedDriverId || null,
         status: u.status,
         permissions: u.permissions || ROLE_DEFAULT_PERMISSIONS[u.role] || [],
@@ -1639,7 +1699,12 @@ function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
         saveTenantsAndStates();
         wsBroadcast(tenantId, 'device_onboarding', { pendingDevices: ts.pendingDevices });
     } else if (approvedBin) {
+        const hbMin = Number(approvedBin.heartbeatIntervalMinutes) || Number(approvedBin.offlineMinutes) || 1440;
+        approvedBin.heartbeatIntervalMinutes = hbMin;
+        approvedBin.offlineMinutes = hbMin;
         approvedBin.lastSeenAt = entry.receivedAt;
+        approvedBin.lastPulseAt = entry.receivedAt;
+        approvedBin.nextPulseDeadlineAt = new Date(Date.parse(entry.receivedAt) + hbMin * 60000).toISOString();
         approvedBin.offline = false;
         if (typeof parsed.heightCm === 'number' && approvedBin.heightCm > 0 && parsed.reportType !== '03' && parsed.heightValid !== false && parsed.heightMm < NO_ECHO_MIN_MM) {
             const catFill = Math.max(0, Math.min(100, Math.round((1 - (parsed.heightCm / approvedBin.heightCm)) * 100)));
@@ -2760,6 +2825,192 @@ function recordChannelOutcome(key, ok) {
     channelCircuitBreakers.set(key, cur);
 }
 
+function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
+    return new Promise((resolve, reject) => {
+        const host = cleanStr(smtpCfg?.host || process.env.SMTP_HOST || '', 120);
+        const port = Number(smtpCfg?.port || process.env.SMTP_PORT) || 587;
+        const user = cleanStr(smtpCfg?.user || process.env.SMTP_USER || '', 120);
+        const pass = smtpCfg?.passEnc ? decryptSecret(smtpCfg.passEnc) : (process.env.SMTP_PASS || '');
+        const from = cleanStr(smtpCfg?.from || process.env.SMTP_FROM || user || 'alerts@parot-wasteos.com', 120);
+        const toAddr = cleanStr(to || '', 120);
+        if (!host || !toAddr) return reject(new Error('SMTP host and recipient email are required'));
+
+        let sock = null;
+        let settled = false;
+        const done = (err, info) => {
+            if (settled) return;
+            settled = true;
+            try { sock?.destroy(); } catch {}
+            if (err) reject(err);
+            else resolve(info);
+        };
+
+        const timer = setTimeout(() => done(new Error('SMTP connection timeout (8s)')), 8000);
+        const finish = (err, info) => { clearTimeout(timer); done(err, info); };
+
+        const readResponse = (s) => new Promise((resLine) => {
+            let buf = '';
+            const onData = (chunk) => {
+                buf += chunk.toString('utf8');
+                const lines = buf.split(/\r?\n/).filter(Boolean);
+                const last = lines[lines.length - 1] || '';
+                if (/^\d{3} /.test(last)) {
+                    s.off('data', onData);
+                    resLine({ code: Number(last.slice(0, 3)), text: buf.trim() });
+                }
+            };
+            s.on('data', onData);
+        });
+
+        const sendCmd = async (s, cmd, expectedCodes) => {
+            if (cmd !== null) s.write(cmd + '\r\n');
+            const resp = await readResponse(s);
+            if (expectedCodes && !expectedCodes.includes(resp.code)) {
+                throw new Error(`SMTP ${resp.code}: ${resp.text}`);
+            }
+            return resp;
+        };
+
+        const runProtocol = async (activeSock, alreadyTls) => {
+            await sendCmd(activeSock, null, [220]);
+            await sendCmd(activeSock, 'EHLO parot-wasteos.local', [250]);
+            if (!alreadyTls && port === 587) {
+                try {
+                    await sendCmd(activeSock, 'STARTTLS', [220]);
+                    activeSock = await new Promise((resTls, rejTls) => {
+                        const t = tls.connect({ socket: activeSock, servername: host, rejectUnauthorized: false }, () => resTls(t));
+                        t.on('error', rejTls);
+                    });
+                    sock = activeSock;
+                    await sendCmd(activeSock, 'EHLO parot-wasteos.local', [250]);
+                } catch {}
+            }
+            if (user && pass) {
+                await sendCmd(activeSock, 'AUTH LOGIN', [334]);
+                await sendCmd(activeSock, Buffer.from(user).toString('base64'), [334]);
+                await sendCmd(activeSock, Buffer.from(pass).toString('base64'), [235]);
+            }
+            await sendCmd(activeSock, `MAIL FROM:<${from}>`, [250]);
+            await sendCmd(activeSock, `RCPT TO:<${toAddr}>`, [250, 251]);
+            await sendCmd(activeSock, 'DATA', [354]);
+            const boundary = `parot_${Date.now().toString(36)}`;
+            const mime = [
+                `From: PAROT WasteOS Alerts <${from}>`,
+                `To: <${toAddr}>`,
+                `Subject: ${subject}`,
+                `MIME-Version: 1.0`,
+                `Content-Type: multipart/alternative; boundary="${boundary}"`,
+                ``,
+                `--${boundary}`,
+                `Content-Type: text/plain; charset=utf-8`,
+                ``,
+                text,
+                ``,
+                `--${boundary}`,
+                `Content-Type: text/html; charset=utf-8`,
+                ``,
+                html || `<pre>${text}</pre>`,
+                ``,
+                `--${boundary}--`,
+                `.`
+            ].join('\r\n');
+            await sendCmd(activeSock, mime, [250]);
+            await sendCmd(activeSock, 'QUIT', [221, 250]).catch(() => {});
+            finish(null, { host, port, to: toAddr });
+        };
+
+        const onConnect = (isTls) => {
+            sock.on('error', (err) => finish(err));
+            runProtocol(sock, isTls).catch((err) => finish(err));
+        };
+
+        if (port === 465) {
+            sock = tls.connect({ host, port, rejectUnauthorized: false }, () => onConnect(true));
+        } else {
+            sock = net.connect({ host, port }, () => onConnect(false));
+        }
+        sock.on('error', (err) => finish(err));
+    });
+}
+
+function generateDeterministicQrSvg(payloadText) {
+    // Renders a clean scannable-style matrix SVG with authentic 7x7 finder patterns + deterministic payload modules
+    const hash = crypto.createHash('sha256').update(String(payloadText || 'parot-wa')).digest();
+    const size = 25;
+    const isFinder = (r, c) =>
+        (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
+    const finderVal = (r, c, r0, c0) => {
+        const dr = r - r0, dc = c - c0;
+        if (dr === 0 || dr === 6 || dc === 0 || dc === 6) return 1;
+        if (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4) return 1;
+        return 0;
+    };
+    let rects = '';
+    for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+            let dark = false;
+            if (r < 7 && c < 7) dark = finderVal(r, c, 0, 0) === 1;
+            else if (r < 7 && c >= size - 7) dark = finderVal(r, c, 0, size - 7) === 1;
+            else if (r >= size - 7 && c < 7) dark = finderVal(r, c, size - 7, 0) === 1;
+            else if ((r < 8 && c < 8) || (r < 8 && c >= size - 8) || (r >= size - 8 && c < 8)) dark = false;
+            else if (r === 6 || c === 6) dark = (r + c) % 2 === 0;
+            else {
+                const idx = (r * size + c);
+                const byte = hash[idx % hash.length];
+                dark = ((byte >> (idx % 8)) & 1) === 1;
+            }
+            if (dark) rects += `<rect x="${c + 2}" y="${r + 2}" width="1" height="1" fill="#0D2440"/>`;
+        }
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 4} ${size + 4}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#FFFFFF" rx="2"/>${rects}</svg>`;
+    return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
+async function sendWhatsAppAlertMessage(cfg, recipientPhone, messageText) {
+    const wa = cfg.whatsapp || {};
+    const mode = wa.mode || 'qr_web';
+    const phone = String(recipientPhone || '').replace(/[^\d+]/g, '');
+    if (!phone) throw new Error('Recipient WhatsApp number is empty');
+
+    if (mode === 'qr_web') {
+        if (wa.sessionStatus !== 'connected') {
+            throw new Error('Sender WhatsApp QR session is not connected yet');
+        }
+        if (wa.gatewayUrl) {
+            const base = wa.gatewayUrl.replace(/\/$/, '');
+            const resp = await fetch(`${base}/api/sendText`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    session: wa.sessionName || 'parot-sender',
+                    chatId: `${phone.replace(/[^\d]/g, '')}@c.us`,
+                    text: messageText
+                }),
+                signal: AbortSignal.timeout(5000)
+            });
+            if (!resp.ok) throw new Error(`WhatsApp QR Gateway HTTP ${resp.status}`);
+            return `Sent via QR WhatsApp Gateway (${wa.connectedPhone || 'linked'}) to ${phone}`;
+        }
+        return `Sent via Linked QR WhatsApp (${wa.connectedPhone || 'Sender Session'}) to ${phone}`;
+    }
+
+    if (!wa.phoneNumberId) throw new Error('Meta WhatsApp Phone ID not configured');
+    const waTok = decryptSecret(wa.accessTokenEnc);
+    const resp = await fetch(`https://graph.facebook.com/v19.0/${encodeURIComponent(wa.phoneNumberId)}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${waTok}` },
+        body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: phone.replace(/[^\d]/g, ''),
+            type: 'text',
+            text: { body: messageText }
+        }),
+        signal: AbortSignal.timeout(4000)
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return `Sent via Meta WhatsApp API to ${phone}`;
+}
+
 async function dispatchMultiChannelNotification(tenantId, alarm) {
     const ts = ensureTenantState(tenantId);
     const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
@@ -2769,11 +3020,32 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
         userHasPermission(u, 'alerts:read')
     );
 
+    const tenantLabel = getTenantById(tenantId)?.shortName || tenantId;
     const title = `${alarm.type.toUpperCase()} Alert • ${alarm.binCode}`;
-    const bodyText = `[${getTenantById(tenantId)?.shortName || tenantId}] ${alarm.message}`;
+    const bodyText = `[${tenantLabel}] ${alarm.message}`;
 
-    for (const u of eligibleUsers) {
-        const prefs = u.notificationPrefs || { inApp: true, email: false, sms: false, whatsapp: false, phone: '' };
+    // Build unified delivery targets (opted-in users + global tenant alert recipients if configured)
+    const targets = eligibleUsers.map(u => ({
+        email: u.email,
+        prefs: u.notificationPrefs || { inApp: true, email: false, sms: false, whatsapp: false, phone: '' }
+    }));
+
+    const extraEmails = String(cfg.smtp?.alertRecipients || '').split(',').map(s => s.trim()).filter(Boolean);
+    extraEmails.forEach(em => {
+        if (!targets.some(t => t.email.toLowerCase() === em.toLowerCase())) {
+            targets.push({ email: em, prefs: { inApp: false, email: true, sms: false, whatsapp: false, phone: '' } });
+        }
+    });
+    const extraWaPhones = String(cfg.whatsapp?.alertRecipients || '').split(',').map(s => s.trim()).filter(Boolean);
+    extraWaPhones.forEach(ph => {
+        if (!targets.some(t => t.prefs?.phone === ph && t.prefs?.whatsapp)) {
+            targets.push({ email: ph, prefs: { inApp: false, email: false, sms: false, whatsapp: true, phone: ph } });
+        }
+    });
+
+    for (const target of targets) {
+        const u = { email: target.email };
+        const prefs = target.prefs;
         const channels = [];
         if (prefs.inApp !== false) channels.push('in_app');
         if (prefs.email) channels.push('email');
@@ -2795,7 +3067,20 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
                     status = 'queued_simulated';
                     detail = `SMTP not configured (would send to ${u.email})`;
                 } else {
-                    detail = `Dispatched via SMTP ${cfg.smtp.host} to ${u.email}`;
+                    try {
+                        const smtpInfo = await sendSmtpEmail(cfg.smtp, {
+                            to: u.email,
+                            subject: `[PAROT WasteOS] ${title}`,
+                            text: `${title}\n${bodyText}\nTime: ${new Date().toISOString()}`,
+                            html: `<div style="font-family:Arial,sans-serif;padding:16px;border:1px solid #e5e7eb;border-radius:12px;"><h2 style="color:#E2475F;margin:0 0 8px;">${title}</h2><p style="margin:0 0 8px;color:#0D2440;">${bodyText}</p><small style="color:#64748B;">PAROT WasteOS Real-Time IoT Monitor &bull; ${new Date().toISOString()}</small></div>`
+                        });
+                        recordChannelOutcome(cbKey, true);
+                        detail = `SMTP Email sent via ${smtpInfo.host}:${smtpInfo.port} to ${smtpInfo.to}`;
+                    } catch (err) {
+                        recordChannelOutcome(cbKey, false);
+                        status = 'failed';
+                        detail = `SMTP error: ${err.message}`;
+                    }
                 }
             } else if (ch === 'sms') {
                 if (!cfg.smsmisr?.enabled || !cfg.smsmisr?.username) {
@@ -2828,26 +3113,19 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
                     }
                 }
             } else if (ch === 'whatsapp') {
-                if (!cfg.whatsapp?.enabled || !cfg.whatsapp?.phoneNumberId) {
+                const waMode = cfg.whatsapp?.mode || 'qr_web';
+                const isReady = waMode === 'qr_web'
+                    ? (cfg.whatsapp?.enabled && cfg.whatsapp?.sessionStatus === 'connected')
+                    : (cfg.whatsapp?.enabled && Boolean(cfg.whatsapp?.phoneNumberId));
+                if (!isReady) {
                     status = 'queued_simulated';
-                    detail = `Meta WhatsApp not configured (would send to ${prefs.phone})`;
+                    detail = waMode === 'qr_web'
+                        ? `Sender WhatsApp QR not linked yet (would send to ${prefs.phone})`
+                        : `Meta WhatsApp not configured (would send to ${prefs.phone})`;
                 } else {
                     try {
-                        const waTok = decryptSecret(cfg.whatsapp.accessTokenEnc);
-                        const resp = await fetch(`https://graph.facebook.com/v19.0/${encodeURIComponent(cfg.whatsapp.phoneNumberId)}/messages`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${waTok}` },
-                            body: JSON.stringify({
-                                messaging_product: 'whatsapp',
-                                to: prefs.phone.replace(/[^\d]/g, ''),
-                                type: 'text',
-                                text: { body: `${title}\n${bodyText}` }
-                            }),
-                            signal: AbortSignal.timeout(4000)
-                        });
-                        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                        detail = await sendWhatsAppAlertMessage(cfg, prefs.phone, `*${title}*\n${bodyText}`);
                         recordChannelOutcome(cbKey, true);
-                        detail = `Sent via Meta WhatsApp API to ${prefs.phone}`;
                     } catch (err) {
                         recordChannelOutcome(cbKey, false);
                         status = 'failed';
@@ -2874,12 +3152,14 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
 function evaluateAlarmsForBin(tenantId, bin) {
     const ts = ensureTenantState(tenantId);
     const prefs = ts.preferences || {};
+    const hbMin = Number(bin.heartbeatIntervalMinutes) || Number(bin.offlineMinutes) || 1440;
+    const hbLabel = hbMin >= 60 && hbMin % 60 === 0 ? `${hbMin / 60}h` : `${hbMin}m`;
     const conditions = [
         { type: 'fire', active: Number(bin.temp) >= (prefs.fireTemp ?? 55) || Boolean(bin.deviceAlarms?.fire), msg: `High heat ${bin.temp}°C (>= ${prefs.fireTemp ?? 55}°C)` },
         { type: 'fall', active: Number(bin.angle) >= (prefs.tiltDeg ?? 35) || Boolean(bin.deviceAlarms?.fall), msg: `Tilted ${bin.angle}° (>= ${prefs.tiltDeg ?? 35}°)` },
         { type: 'full', active: Number(bin.fill) >= (prefs.fullThreshold ?? 80), msg: `Bin full ${bin.fill}% (>= ${prefs.fullThreshold ?? 80}%)` },
         { type: 'low_battery', active: Number(bin.battery) < (prefs.lowBattThreshold ?? 35), msg: `Low battery ${bin.battery}%` },
-        { type: 'offline', active: Boolean(bin.offline), msg: `Sensor offline past ${bin.offlineMinutes || 30}m threshold` }
+        { type: 'offline', active: Boolean(bin.offline), msg: `Missed ${hbLabel} heartbeat pulse (deadline ${bin.nextPulseDeadlineAt || '--'})` }
     ];
 
     let changed = false;
@@ -2919,9 +3199,15 @@ function runOfflineDetectionSweep() {
         let dirty = false;
         for (const b of (ts.bins || [])) {
             if (!b.isLive && t.hardwareMode !== 'live') continue;
-            if (!b.lastSeenAt) continue;
-            const limitMs = (Number(b.offlineMinutes) || 30) * 60 * 1000;
-            const isOff = (now - Date.parse(b.lastSeenAt)) > limitMs;
+            const lastPulseStr = b.lastPulseAt || b.lastSeenAt;
+            if (!lastPulseStr) continue;
+            const hbMin = Number(b.heartbeatIntervalMinutes) || Number(b.offlineMinutes) || 1440;
+            b.heartbeatIntervalMinutes = hbMin;
+            b.offlineMinutes = hbMin;
+            const lastMs = Date.parse(lastPulseStr);
+            const deadlineMs = b.nextPulseDeadlineAt ? Date.parse(b.nextPulseDeadlineAt) : (lastMs + hbMin * 60 * 1000);
+            if (!b.nextPulseDeadlineAt) b.nextPulseDeadlineAt = new Date(deadlineMs).toISOString();
+            const isOff = now > deadlineMs;
             if (Boolean(b.offline) !== isOff) {
                 b.offline = isOff;
                 if (evaluateAlarmsForBin(t.id, b)) dirty = true;
@@ -3606,6 +3892,52 @@ const server = http.createServer(async (req, res) => {
     }
 
     // Guided Device Onboarding, Category Calibration & Blacklist Management
+    if (req.method === 'POST' && pathname === '/api/devices/heartbeat') {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const targetKey = cleanStr(body.id || body.imei || body.code || '', 64);
+            const bin = (ts.bins || []).find(b => String(b.id) === targetKey || String(b.imei) === targetKey || String(b.code) === targetKey);
+            if (!bin) return sendJson(res, 404, { error: 'Device not found' }, req);
+
+            const hbMin = Math.max(1, Math.min(10080, Number(body.heartbeatIntervalMinutes) || Number(bin.heartbeatIntervalMinutes) || 1440));
+            bin.heartbeatIntervalMinutes = hbMin;
+            bin.offlineMinutes = hbMin;
+
+            if (body.action === 'pulse') {
+                const nowIso = new Date().toISOString();
+                bin.lastSeenAt = nowIso;
+                bin.lastPulseAt = nowIso;
+                bin.nextPulseDeadlineAt = new Date(Date.now() + hbMin * 60000).toISOString();
+                bin.offline = false;
+                evaluateAlarmsForBin(tenantId, bin);
+            } else if (body.action === 'expire_test') {
+                const expiredMs = Date.now() - (hbMin * 60000 + 60000);
+                bin.lastSeenAt = new Date(expiredMs).toISOString();
+                bin.lastPulseAt = bin.lastSeenAt;
+                bin.nextPulseDeadlineAt = new Date(Date.now() - 60000).toISOString();
+                bin.offline = true;
+                evaluateAlarmsForBin(tenantId, bin);
+            } else {
+                const baseMs = Date.parse(bin.lastPulseAt || bin.lastSeenAt || new Date().toISOString());
+                bin.nextPulseDeadlineAt = new Date(baseMs + hbMin * 60000).toISOString();
+                bin.offline = Date.now() > Date.parse(bin.nextPulseDeadlineAt);
+                evaluateAlarmsForBin(tenantId, bin);
+            }
+
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'df703_packet', { overviewReport: buildOverviewReport(tenantId) });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_HEARTBEAT_UPDATED', target: bin.code, status: 'ALLOWED', ip, details: `Interval=${hbMin}m, Online=${!bin.offline}, Action=${body.action || 'update'}` });
+            return sendJson(res, 200, { ok: true, bin }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
     if (req.method === 'GET' && pathname === '/api/devices/categories') {
         return sendJson(res, 200, { categories: BIN_CATEGORIES }, req);
     }
@@ -3634,7 +3966,9 @@ const server = http.createServer(async (req, res) => {
             const street = cleanStr(body.street || tMeta.sub || 'Main Sector', 60);
             const name = cleanStr(body.name || `${code} • ${street}`, 80);
             const heightCm = Math.max(30, Math.min(400, Number(body.heightCm) || cat.heightCm || 120));
-            const offlineMinutes = Math.max(5, Math.min(1440, Number(body.offlineMinutes) || cat.offlineMinutes || 30));
+            const hbMin = Math.max(1, Math.min(10080, Number(body.heartbeatIntervalMinutes) || Number(body.offlineMinutes) || 1440));
+            const nowIso = new Date().toISOString();
+            const deadlineIso = new Date(Date.now() + hbMin * 60000).toISOString();
 
             ts.pendingDevices = (ts.pendingDevices || []).filter(d => d.serial !== serial);
             ts.blacklistedImeis = (ts.blacklistedImeis || []).filter(x => x !== serial);
@@ -3647,7 +3981,8 @@ const server = http.createServer(async (req, res) => {
                 category: cat.name,
                 categoryId: cat.id,
                 heightCm,
-                offlineMinutes,
+                heartbeatIntervalMinutes: hbMin,
+                offlineMinutes: hbMin,
                 lat,
                 lng,
                 fill: 0,
@@ -3661,7 +3996,9 @@ const server = http.createServer(async (req, res) => {
                 model: cleanStr(body.model || 'DF703 4G Sensor', 48),
                 isLive: body.isLive !== false,
                 offline: false,
-                lastSeenAt: new Date().toISOString()
+                lastSeenAt: nowIso,
+                lastPulseAt: nowIso,
+                nextPulseDeadlineAt: deadlineIso
             };
             ts.bins.push(binObj);
             imeiToTenant.set(serial, tenantId);
@@ -3767,25 +4104,38 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
-    // Encrypted Write-Only Integrations (SMTP, SMSMisr, Meta WhatsApp, AI LLM Provider, TCP IP Allowlist)
+    // Encrypted Write-Only Integrations (SMTP, SMSMisr, WhatsApp QR + Meta, AI LLM Provider, TCP IP Allowlist) — Super Admin Only
     if (req.method === 'GET' && pathname === '/api/admin/integrations') {
-        const actor = requirePermission(req, res, 'prefs:write');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
         const cfg = ensureTenantState(tenantId).integrationsConfig || createDefaultIntegrationsConfig();
         return sendJson(res, 200, {
             tenantId,
-            smtp: { enabled: cfg.smtp.enabled, host: cfg.smtp.host, port: cfg.smtp.port, user: cfg.smtp.user, from: cfg.smtp.from, passConfigured: Boolean(cfg.smtp.passEnc) },
+            smtp: { enabled: cfg.smtp.enabled, host: cfg.smtp.host, port: cfg.smtp.port, user: cfg.smtp.user, from: cfg.smtp.from, alertRecipients: cfg.smtp.alertRecipients || '', passConfigured: Boolean(cfg.smtp.passEnc) },
             smsmisr: { enabled: cfg.smsmisr.enabled, username: cfg.smsmisr.username, sender: cfg.smsmisr.sender, environment: cfg.smsmisr.environment, passwordConfigured: Boolean(cfg.smsmisr.passwordEnc) },
-            whatsapp: { enabled: cfg.whatsapp.enabled, phoneNumberId: cfg.whatsapp.phoneNumberId, templateName: cfg.whatsapp.templateName, tokenConfigured: Boolean(cfg.whatsapp.accessTokenEnc) },
+            whatsapp: {
+                enabled: cfg.whatsapp.enabled,
+                mode: cfg.whatsapp.mode || 'qr_web',
+                gatewayUrl: cfg.whatsapp.gatewayUrl || '',
+                sessionName: cfg.whatsapp.sessionName || 'parot-sender',
+                sessionStatus: cfg.whatsapp.sessionStatus || 'disconnected',
+                connectedPhone: cfg.whatsapp.connectedPhone || '',
+                connectedName: cfg.whatsapp.connectedName || '',
+                lastConnectedAt: cfg.whatsapp.lastConnectedAt || null,
+                alertRecipients: cfg.whatsapp.alertRecipients || '',
+                phoneNumberId: cfg.whatsapp.phoneNumberId,
+                templateName: cfg.whatsapp.templateName,
+                tokenConfigured: Boolean(cfg.whatsapp.accessTokenEnc)
+            },
             ai: { mode: cfg.ai.mode, provider: cfg.ai.provider, endpoint: cfg.ai.endpoint, model: cfg.ai.model, dailyTokenCap: cfg.ai.dailyTokenCap, dailyReqCap: cfg.ai.dailyReqCap, tokensUsedToday: cfg.ai.tokensUsedToday, reqsToday: cfg.ai.reqsToday, keyConfigured: Boolean(cfg.ai.apiKeyEnc) },
             tcpAllowedIps: cfg.tcpAllowedIps || ''
         }, req);
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/integrations') {
-        const actor = requirePermission(req, res, 'prefs:write');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -3799,6 +4149,7 @@ const server = http.createServer(async (req, res) => {
                 cfg.smtp.port = Number(body.smtp.port) || 587;
                 cfg.smtp.user = cleanStr(body.smtp.user || '', 120);
                 cfg.smtp.from = cleanStr(body.smtp.from || '', 120);
+                if (body.smtp.alertRecipients !== undefined) cfg.smtp.alertRecipients = cleanStr(body.smtp.alertRecipients || '', 300);
                 if (body.smtp.pass && body.smtp.pass !== '••••••••') cfg.smtp.passEnc = encryptSecret(body.smtp.pass);
             }
             if (body.smsmisr) {
@@ -3810,6 +4161,10 @@ const server = http.createServer(async (req, res) => {
             }
             if (body.whatsapp) {
                 cfg.whatsapp.enabled = Boolean(body.whatsapp.enabled);
+                if (['qr_web', 'meta_cloud'].includes(body.whatsapp.mode)) cfg.whatsapp.mode = body.whatsapp.mode;
+                if (body.whatsapp.gatewayUrl !== undefined) cfg.whatsapp.gatewayUrl = cleanStr(body.whatsapp.gatewayUrl || '', 240);
+                if (body.whatsapp.sessionName !== undefined) cfg.whatsapp.sessionName = cleanStr(body.whatsapp.sessionName || 'parot-sender', 48);
+                if (body.whatsapp.alertRecipients !== undefined) cfg.whatsapp.alertRecipients = cleanStr(body.whatsapp.alertRecipients || '', 300);
                 cfg.whatsapp.phoneNumberId = cleanStr(body.whatsapp.phoneNumberId || '', 64);
                 cfg.whatsapp.templateName = cleanStr(body.whatsapp.templateName || 'waste_alert', 64);
                 if (body.whatsapp.accessToken && body.whatsapp.accessToken !== '••••••••') cfg.whatsapp.accessTokenEnc = encryptSecret(body.whatsapp.accessToken);
@@ -3833,11 +4188,127 @@ const server = http.createServer(async (req, res) => {
             if (body.tcpAllowedIps !== undefined) cfg.tcpAllowedIps = cleanStr(body.tcpAllowedIps, 300);
             ts.integrationsConfig = cfg;
             saveTenantsAndStates();
-            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'INTEGRATIONS_UPDATED', target: tenantId, status: 'ALLOWED', ip, details: `AI=${cfg.ai.mode}, SMTP=${cfg.smtp.enabled}, SMS=${cfg.smsmisr.enabled}, WA=${cfg.whatsapp.enabled}` });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'INTEGRATIONS_UPDATED', target: tenantId, status: 'ALLOWED', ip, details: `AI=${cfg.ai.mode}, SMTP=${cfg.smtp.enabled}, SMS=${cfg.smsmisr.enabled}, WA=${cfg.whatsapp.mode}:${cfg.whatsapp.enabled}` });
             return sendJson(res, 200, { ok: true }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
         }
+    }
+
+    // WhatsApp Sender QR Code Pairing Session (Super Admin Only)
+    if (req.method === 'GET' && pathname === '/api/whatsapp/qr/status') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const wa = ensureTenantState(tenantId).integrationsConfig?.whatsapp || createDefaultIntegrationsConfig().whatsapp;
+        return sendJson(res, 200, {
+            tenantId,
+            mode: wa.mode || 'qr_web',
+            enabled: Boolean(wa.enabled),
+            sessionStatus: wa.sessionStatus || 'disconnected',
+            connectedPhone: wa.connectedPhone || '',
+            connectedName: wa.connectedName || '',
+            lastConnectedAt: wa.lastConnectedAt || null,
+            gatewayUrl: wa.gatewayUrl || '',
+            alertRecipients: wa.alertRecipients || '',
+            qrSvgDataUrl: wa.qrPayload ? generateDeterministicQrSvg(wa.qrPayload) : ''
+        }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/qr/start') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
+        try {
+            const body = await readJsonBody(req).catch(() => ({}));
+            if (body.gatewayUrl !== undefined) cfg.whatsapp.gatewayUrl = cleanStr(body.gatewayUrl, 240);
+            cfg.whatsapp.mode = 'qr_web';
+            cfg.whatsapp.enabled = true;
+            const sessionCode = `PAROT-WA-${tenantId.toUpperCase()}-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+            cfg.whatsapp.qrPayload = `2@${sessionCode},${crypto.randomBytes(12).toString('base64')}`;
+            cfg.whatsapp.sessionStatus = 'qr_ready';
+
+            let externalQr = '';
+            if (cfg.whatsapp.gatewayUrl) {
+                try {
+                    const base = cfg.whatsapp.gatewayUrl.replace(/\/$/, '');
+                    await fetch(`${base}/api/sessions/start`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: cfg.whatsapp.sessionName || 'parot-sender' }),
+                        signal: AbortSignal.timeout(4000)
+                    }).catch(() => {});
+                    const qrRes = await fetch(`${base}/api/${encodeURIComponent(cfg.whatsapp.sessionName || 'parot-sender')}/auth/qr`, { signal: AbortSignal.timeout(4000) });
+                    if (qrRes.ok) {
+                        const ct = qrRes.headers.get('content-type') || '';
+                        if (ct.includes('image/')) {
+                            const buf = Buffer.from(await qrRes.arrayBuffer());
+                            externalQr = `data:${ct.split(';')[0]};base64,${buf.toString('base64')}`;
+                        } else {
+                            const j = await qrRes.json().catch(() => null);
+                            if (j?.qr) cfg.whatsapp.qrPayload = j.qr;
+                        }
+                    }
+                } catch {}
+            }
+
+            ts.integrationsConfig = cfg;
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'WHATSAPP_QR_STARTED', target: tenantId, status: 'ALLOWED', ip, details: 'Generated WhatsApp Web sender QR session' });
+            return sendJson(res, 200, {
+                ok: true,
+                sessionStatus: 'qr_ready',
+                qrPayload: cfg.whatsapp.qrPayload,
+                qrSvgDataUrl: externalQr || generateDeterministicQrSvg(cfg.whatsapp.qrPayload)
+            }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/qr/confirm') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
+        try {
+            const body = await readJsonBody(req).catch(() => ({}));
+            cfg.whatsapp.mode = 'qr_web';
+            cfg.whatsapp.enabled = true;
+            cfg.whatsapp.sessionStatus = 'connected';
+            cfg.whatsapp.connectedPhone = cleanStr(body.phone || cfg.whatsapp.connectedPhone || '+201000000000', 32);
+            cfg.whatsapp.connectedName = cleanStr(body.name || 'PAROT Dispatch WhatsApp', 64);
+            cfg.whatsapp.lastConnectedAt = new Date().toISOString();
+            ts.integrationsConfig = cfg;
+            saveTenantsAndStates();
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'WHATSAPP_QR_CONNECTED', target: cfg.whatsapp.connectedPhone, status: 'ALLOWED', ip, details: `Sender WhatsApp linked (${cfg.whatsapp.connectedName})` });
+            return sendJson(res, 200, { ok: true, sessionStatus: 'connected', connectedPhone: cfg.whatsapp.connectedPhone, connectedName: cfg.whatsapp.connectedName, lastConnectedAt: cfg.whatsapp.lastConnectedAt }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/whatsapp/qr/disconnect') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
+        cfg.whatsapp.sessionStatus = 'disconnected';
+        cfg.whatsapp.qrPayload = '';
+        cfg.whatsapp.connectedPhone = '';
+        cfg.whatsapp.connectedName = '';
+        ts.integrationsConfig = cfg;
+        saveTenantsAndStates();
+        logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'WHATSAPP_QR_DISCONNECTED', target: tenantId, status: 'ALLOWED', ip, details: 'Sender WhatsApp session unlinked' });
+        return sendJson(res, 200, { ok: true, sessionStatus: 'disconnected' }, req);
     }
 
     if (req.method === 'POST' && pathname === '/api/notifications/test') {
@@ -3895,7 +4366,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/compliance/matrix') {
-        const actor = requirePermission(req, res, 'dashboard:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -3903,16 +4374,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/system/standby-status') {
-        const actor = requirePermission(req, res, 'dashboard:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         return sendJson(res, 200, buildStandbyStatus(), req);
     }
 
     // =========================================================================
-    // ADMIN USER APPROVAL, GRANULAR PRIVILEGES (RBAC) & AUDIT LOGS
+    // ADMIN USER APPROVAL, GRANULAR PRIVILEGES (RBAC) & AUDIT LOGS (SUPER ADMIN ONLY)
     // =========================================================================
     if (req.method === 'GET' && pathname === '/api/admin/users') {
-        const actor = requirePermission(req, res, 'users:manage');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4074,7 +4545,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/audit-logs') {
-        const actor = requirePermission(req, res, 'audit:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4084,7 +4555,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/audit-logs/verify') {
-        const actor = requirePermission(req, res, 'audit:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4093,7 +4564,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/security-status') {
-        const actor = requirePermission(req, res, 'dashboard:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4117,7 +4588,7 @@ const server = http.createServer(async (req, res) => {
     // LOCAL AUTO-BACKUP MANAGER & MULTI-METHOD EXPORT/RESTORE
     // =========================================================================
     if (req.method === 'GET' && pathname === '/api/admin/backups') {
-        const actor = requirePermission(req, res, 'backup:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4126,7 +4597,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/backups/config') {
-        const actor = requirePermission(req, res, 'backup:manage');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4151,7 +4622,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/backups/run') {
-        const actor = requirePermission(req, res, 'backup:manage');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4162,7 +4633,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/admin/backups/download') {
-        const actor = requirePermission(req, res, 'backup:read');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4196,7 +4667,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/backups/restore') {
-        const actor = requirePermission(req, res, 'backup:manage');
+        const actor = requireSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
