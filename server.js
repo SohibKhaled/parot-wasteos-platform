@@ -961,6 +961,19 @@ function requireSuperAdmin(req, res) {
     return user;
 }
 
+function requireAdminOrSuperAdmin(req, res) {
+    const user = getAuthenticatedUser(req);
+    if (!user) {
+        sendJson(res, 401, { error: 'Authentication required' }, req);
+        return null;
+    }
+    if (user.status !== 'approved' || user.role !== 'Admin') {
+        sendJson(res, 403, { error: 'Forbidden: Admin or Super Admin privilege required', code: 'ADMIN_ONLY' }, req);
+        return null;
+    }
+    return user;
+}
+
 function sanitizeUserPublic(u) {
     const t = getTenantById(u.tenantId || 'tmg');
     return {
@@ -1203,6 +1216,20 @@ function loadUsersStore() {
             role: 'Admin',
             tenantId: 'tmg',
             canSwitchTenants: true,
+            status: 'approved',
+            permissions: [...ALL_PERMISSIONS],
+            createdAt: now,
+            approvedAt: now,
+            approvedBy: 'system-bootstrap'
+        },
+        {
+            id: 'u-ops-admin-1',
+            name: 'TMG Operations Admin',
+            email: 'ops.admin@tmg-madinaty.com',
+            passwordHash: hashPassword('TmgOpsAdmin#2026'),
+            role: 'Admin',
+            tenantId: 'tmg',
+            canSwitchTenants: false,
             status: 'approved',
             permissions: [...ALL_PERMISSIONS],
             createdAt: now,
@@ -2855,21 +2882,30 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
             else resolve(info);
         };
 
-        const timer = setTimeout(() => done(new Error('SMTP connection timeout (8s)')), 8000);
+        const timer = setTimeout(() => done(new Error('SMTP connection timeout (15s)')), 15000);
         const finish = (err, info) => { clearTimeout(timer); done(err, info); };
 
-        const readResponse = (s) => new Promise((resLine) => {
+        const readResponse = (s) => new Promise((resLine, rejLine) => {
             let buf = '';
+            const onErr = (e) => { cleanup(); rejLine(e); };
+            const onClose = () => { cleanup(); rejLine(new Error('SMTP socket closed unexpectedly')); };
             const onData = (chunk) => {
                 buf += chunk.toString('utf8');
                 const lines = buf.split(/\r?\n/).filter(Boolean);
                 const last = lines[lines.length - 1] || '';
                 if (/^\d{3} /.test(last)) {
-                    s.off('data', onData);
+                    cleanup();
                     resLine({ code: Number(last.slice(0, 3)), text: buf.trim() });
                 }
             };
+            const cleanup = () => {
+                s.off('data', onData);
+                s.off('error', onErr);
+                s.off('close', onClose);
+            };
             s.on('data', onData);
+            s.once('error', onErr);
+            s.once('close', onClose);
         });
 
         const sendCmd = async (s, cmd, expectedCodes) => {
@@ -2885,22 +2921,34 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
 
         const runProtocol = async (activeSock, alreadyTls) => {
             await sendCmd(activeSock, null, [220]);
-            await sendCmd(activeSock, `EHLO ${fromDomain}`, [250]);
+            const ehloResp = await sendCmd(activeSock, `EHLO ${fromDomain}`, [250]);
             if (!alreadyTls && port === 587) {
-                try {
-                    await sendCmd(activeSock, 'STARTTLS', [220]);
-                    activeSock = await new Promise((resTls, rejTls) => {
-                        const t = tls.connect({ socket: activeSock, servername: host, rejectUnauthorized: false }, () => resTls(t));
-                        t.on('error', rejTls);
-                    });
-                    sock = activeSock;
-                    await sendCmd(activeSock, `EHLO ${fromDomain}`, [250]);
-                } catch {}
+                await sendCmd(activeSock, 'STARTTLS', [220]);
+                activeSock = await new Promise((resTls, rejTls) => {
+                    const t = tls.connect({ socket: activeSock, servername: host, rejectUnauthorized: false }, () => resTls(t));
+                    t.once('error', rejTls);
+                });
+                sock = activeSock;
+                await sendCmd(activeSock, `EHLO ${fromDomain}`, [250]);
             }
             if (user && pass) {
-                await sendCmd(activeSock, 'AUTH LOGIN', [334]);
-                await sendCmd(activeSock, Buffer.from(user).toString('base64'), [334]);
-                await sendCmd(activeSock, Buffer.from(pass).toString('base64'), [235]);
+                if (/AUTH[^\r\n]*LOGIN/i.test(ehloResp.text) || !/AUTH[^\r\n]*PLAIN/i.test(ehloResp.text)) {
+                    try {
+                        await sendCmd(activeSock, 'AUTH LOGIN', [334]);
+                        await sendCmd(activeSock, Buffer.from(user).toString('base64'), [334]);
+                        await sendCmd(activeSock, Buffer.from(pass).toString('base64'), [235]);
+                    } catch (authErr) {
+                        if (/503|504|500/.test(authErr.message)) {
+                            const plainTok = Buffer.from(`\u0000${user}\u0000${pass}`).toString('base64');
+                            await sendCmd(activeSock, `AUTH PLAIN ${plainTok}`, [235]);
+                        } else {
+                            throw authErr;
+                        }
+                    }
+                } else {
+                    const plainTok = Buffer.from(`\u0000${user}\u0000${pass}`).toString('base64');
+                    await sendCmd(activeSock, `AUTH PLAIN ${plainTok}`, [235]);
+                }
             }
             await sendCmd(activeSock, `MAIL FROM:<${from}>`, [250]);
             await sendCmd(activeSock, `RCPT TO:<${toAddr}>`, [250, 251]);
@@ -2972,8 +3020,13 @@ async function startRealWhatsAppSession(tenantId, resetAuth = false) {
 
     const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = await loadBaileys();
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    let versionInfo;
-    try { versionInfo = await fetchLatestBaileysVersion(); } catch { versionInfo = { version: [2, 3000, 1015901307] }; }
+    let versionInfo = { version: [2, 3000, 1015901307] };
+    try {
+        versionInfo = await Promise.race([
+            fetchLatestBaileysVersion(),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('version timeout')), 3500))
+        ]);
+    } catch {}
 
     const sessionState = { sock: null, qrDataUrl: '', status: 'connecting', phone: '', name: '', lastError: '' };
     waLiveSockets.set(safeTid, sessionState);
@@ -2999,9 +3052,10 @@ async function startRealWhatsAppSession(tenantId, resetAuth = false) {
         };
         const timeout = setTimeout(() => {
             finishInit({ ok: false, status: sessionState.status, qrDataUrl: sessionState.qrDataUrl, error: sessionState.lastError || 'Timed out waiting for WhatsApp Web QR' });
-        }, 12000);
+        }, 20000);
 
         sock.ev.on('connection.update', async (update) => {
+            if (waLiveSockets.get(safeTid) !== sessionState) return;
             const { connection, lastDisconnect, qr } = update;
             const ts = ensureTenantState(safeTid);
             const cfg = ts.integrationsConfig || createDefaultIntegrationsConfig();
@@ -3050,6 +3104,7 @@ async function startRealWhatsAppSession(tenantId, resetAuth = false) {
             if (connection === 'close') {
                 const statusCode = lastDisconnect?.error?.output?.statusCode;
                 const loggedOut = statusCode === DisconnectReason.loggedOut;
+                const restartReq = statusCode === DisconnectReason.restartRequired || statusCode === 515;
                 sessionState.lastError = lastDisconnect?.error?.message || `Closed (${statusCode || 'unknown'})`;
                 if (loggedOut) {
                     sessionState.status = 'disconnected';
@@ -3061,9 +3116,18 @@ async function startRealWhatsAppSession(tenantId, resetAuth = false) {
                     saveTenantsAndStates();
                     try { fs.rmSync(authDir, { recursive: true, force: true }); } catch {}
                     wsBroadcast(safeTid, 'whatsapp_qr', { sessionStatus: 'disconnected' });
-                } else if (sessionState.status === 'connected') {
-                    // Auto-reconnect dropped live WhatsApp socket
-                    setTimeout(() => { startRealWhatsAppSession(safeTid, false).catch(() => {}); }, 3000);
+                    clearTimeout(timeout);
+                    finishInit({ ok: false, status: 'disconnected', error: sessionState.lastError });
+                } else if (restartReq) {
+                    // WhatsApp Web sends 515 restartRequired immediately after QR scan to complete pairing
+                    sessionState.status = 'connecting';
+                    wsBroadcast(safeTid, 'whatsapp_qr', { sessionStatus: 'connecting' });
+                    setTimeout(() => { startRealWhatsAppSession(safeTid, false).catch(() => {}); }, 300);
+                } else if (sessionState.status === 'connected' || fs.existsSync(path.join(authDir, 'creds.json'))) {
+                    setTimeout(() => { startRealWhatsAppSession(safeTid, false).catch(() => {}); }, 2500);
+                } else {
+                    clearTimeout(timeout);
+                    finishInit({ ok: false, status: sessionState.status, error: sessionState.lastError });
                 }
             }
         });
@@ -3094,7 +3158,11 @@ async function sendWhatsAppAlertMessage(cfg, recipientPhone, messageText, tenant
         const safeTid = cleanStr(tenantId || 'tmg', 40).replace(/[^a-zA-Z0-9_-]/g, '');
         const live = waLiveSockets.get(safeTid);
         if (live?.sock && live.status === 'connected') {
-            const jid = formatWhatsAppJid(phone);
+            let jid = formatWhatsAppJid(phone);
+            try {
+                const [check] = await live.sock.onWhatsApp(jid);
+                if (check?.jid) jid = check.jid;
+            } catch {}
             const sent = await live.sock.sendMessage(jid, { text: messageText });
             return `Sent REAL WhatsApp (${live.phone || 'Linked'}) -> ${phone} (ID: ${sent?.key?.id || 'ok'})`;
         }
@@ -3814,7 +3882,8 @@ const server = http.createServer(async (req, res) => {
                 targetEmail = 'admin@kafd.demo';
             } else {
                 const demoEmailMap = {
-                    Admin: 'admin@tmg-madinaty.com',
+                    'Super Admin': 'admin@tmg-madinaty.com',
+                    Admin: 'ops.admin@tmg-madinaty.com',
                     Supervisor: 'ops@tmg-madinaty.com',
                     Driver: 'driver101@tmg-madinaty.com',
                     Auditor: 'audit@tmg-madinaty.com'
@@ -4226,13 +4295,14 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
-    // Encrypted Write-Only Integrations (SMTP, SMSMisr, WhatsApp QR + Meta, AI LLM Provider, TCP IP Allowlist) — Super Admin Only
+    // Encrypted Write-Only Integrations (SMTP & WhatsApp for Admin + Super Admin; AI LLM & TCP IP Allowlist for Super Admin Only)
     if (req.method === 'GET' && pathname === '/api/admin/integrations') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
         const cfg = ensureTenantState(tenantId).integrationsConfig || createDefaultIntegrationsConfig();
+        const superOnly = isSuperAdmin(actor);
         return sendJson(res, 200, {
             tenantId,
             smtp: { enabled: cfg.smtp.enabled, host: cfg.smtp.host, port: cfg.smtp.port, user: cfg.smtp.user, from: cfg.smtp.from, alertRecipients: cfg.smtp.alertRecipients || '', passConfigured: Boolean(cfg.smtp.passEnc) },
@@ -4251,13 +4321,13 @@ const server = http.createServer(async (req, res) => {
                 templateName: cfg.whatsapp.templateName,
                 tokenConfigured: Boolean(cfg.whatsapp.accessTokenEnc)
             },
-            ai: { mode: cfg.ai.mode, provider: cfg.ai.provider, endpoint: cfg.ai.endpoint, model: cfg.ai.model, dailyTokenCap: cfg.ai.dailyTokenCap, dailyReqCap: cfg.ai.dailyReqCap, tokensUsedToday: cfg.ai.tokensUsedToday, reqsToday: cfg.ai.reqsToday, keyConfigured: Boolean(cfg.ai.apiKeyEnc) },
-            tcpAllowedIps: cfg.tcpAllowedIps || ''
+            ai: superOnly ? { mode: cfg.ai.mode, provider: cfg.ai.provider, endpoint: cfg.ai.endpoint, model: cfg.ai.model, dailyTokenCap: cfg.ai.dailyTokenCap, dailyReqCap: cfg.ai.dailyReqCap, tokensUsedToday: cfg.ai.tokensUsedToday, reqsToday: cfg.ai.reqsToday, keyConfigured: Boolean(cfg.ai.apiKeyEnc) } : undefined,
+            tcpAllowedIps: superOnly ? (cfg.tcpAllowedIps || '') : undefined
         }, req);
     }
 
     if (req.method === 'POST' && pathname === '/api/admin/integrations') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4291,7 +4361,7 @@ const server = http.createServer(async (req, res) => {
                 cfg.whatsapp.templateName = cleanStr(body.whatsapp.templateName || 'waste_alert', 64);
                 if (body.whatsapp.accessToken && body.whatsapp.accessToken !== '••••••••') cfg.whatsapp.accessTokenEnc = encryptSecret(body.whatsapp.accessToken);
             }
-            if (body.ai) {
+            if (body.ai && isSuperAdmin(actor)) {
                 const nextMode = ['disabled', 'cloud_openai', 'onprem_local'].includes(body.ai.mode) ? body.ai.mode : cfg.ai.mode;
                 const nextEndpoint = body.ai.endpoint !== undefined ? cleanStr(body.ai.endpoint || '', 240) : cfg.ai.endpoint;
                 const urlCheck = validateOutboundEndpointUrl(nextEndpoint, nextMode);
@@ -4307,7 +4377,7 @@ const server = http.createServer(async (req, res) => {
                 cfg.ai.dailyReqCap = Math.max(10, Number(body.ai.dailyReqCap) || 200);
                 if (body.ai.apiKey && body.ai.apiKey !== '••••••••') cfg.ai.apiKeyEnc = encryptSecret(body.ai.apiKey);
             }
-            if (body.tcpAllowedIps !== undefined) cfg.tcpAllowedIps = cleanStr(body.tcpAllowedIps, 300);
+            if (body.tcpAllowedIps !== undefined && isSuperAdmin(actor)) cfg.tcpAllowedIps = cleanStr(body.tcpAllowedIps, 300);
             ts.integrationsConfig = cfg;
             saveTenantsAndStates();
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'INTEGRATIONS_UPDATED', target: tenantId, status: 'ALLOWED', ip, details: `AI=${cfg.ai.mode}, SMTP=${cfg.smtp.enabled}, SMS=${cfg.smsmisr.enabled}, WA=${cfg.whatsapp.mode}:${cfg.whatsapp.enabled}` });
@@ -4317,9 +4387,9 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
-    // WhatsApp Sender QR Code Pairing Session (Real Baileys WhatsApp Web — Super Admin Only)
+    // WhatsApp Sender QR Code Pairing Session (Real Baileys WhatsApp Web — Admin & Super Admin)
     if (req.method === 'GET' && pathname === '/api/whatsapp/qr/status') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4342,7 +4412,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/whatsapp/qr/start') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4391,7 +4461,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/whatsapp/qr/disconnect') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4409,7 +4479,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/notifications/test-email') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
@@ -4442,7 +4512,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/notifications/test-whatsapp') {
-        const actor = requireSuperAdmin(req, res);
+        const actor = requireAdminOrSuperAdmin(req, res);
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
