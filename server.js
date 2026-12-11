@@ -3152,7 +3152,7 @@ async function sendWhatsAppAlertMessage(cfg, recipientPhone, messageText, tenant
     const wa = cfg.whatsapp || {};
     const mode = wa.mode || 'qr_web';
     const phone = String(recipientPhone || '').replace(/[^\d+]/g, '');
-    if (!phone) throw new Error('Recipient WhatsApp number is empty');
+    if (!phone || !/\d{6,}/.test(phone)) throw new Error('Enter a valid WhatsApp phone number with digits (e.g. +2010... or 0155...)');
 
     if (mode === 'qr_web') {
         const safeTid = cleanStr(tenantId || 'tmg', 40).replace(/[^a-zA-Z0-9_-]/g, '');

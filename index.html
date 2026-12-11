@@ -2676,12 +2676,20 @@
                                 </div>
 
                                 <div class="pt-3 border-t-2 border-slate-200 dark:border-slate-700 space-y-2">
-                                    <label for="testWaReceiver" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200">Test WhatsApp Message (Enter Receiver Phone Number)</label>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <input id="testWaReceiver" type="tel" placeholder="+201012345678 or 01012345678" class="flex-1 min-w-[190px] rounded-xl border-2 border-emerald-500/60 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-mono font-semibold focus:outline-none focus:border-emerald-500">
-                                        <button type="button" onclick="sendDirectTestWhatsApp()" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:opacity-90 shadow-sm"><i class="fa-brands fa-whatsapp me-1.5"></i>Send Test WhatsApp</button>
+                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <div>
+                                            <label for="testWaReceiver" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Receiver Phone Number</label>
+                                            <input id="testWaReceiver" type="tel" placeholder="+201012345678 or 01551015635" class="w-full rounded-xl border-2 border-emerald-500/60 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-mono font-semibold focus:outline-none focus:border-emerald-500">
+                                        </div>
+                                        <div>
+                                            <label for="testWaMessage" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Custom Test Message (Optional)</label>
+                                            <input id="testWaMessage" type="text" placeholder="PAROT WasteOS Test Alert!" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500">
+                                        </div>
                                     </div>
-                                    <div id="waTestResultLbl" class="text-[11.5px] font-semibold text-sub min-h-[18px]"></div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <button type="button" onclick="sendDirectTestWhatsApp()" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:opacity-90 shadow-sm"><i class="fa-brands fa-whatsapp me-1.5"></i>Send Test WhatsApp</button>
+                                        <span id="waTestResultLbl" class="text-[11.5px] font-semibold text-sub"></span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -7067,16 +7075,18 @@
             const lbl = document.getElementById('waTestResultLbl');
             const to = (document.getElementById('testWaReceiver')?.value || '').trim()
                 || (document.getElementById('intWaRecipients')?.value || '').split(',')[0]?.trim();
-            if (!to) {
-                showToast('Enter a receiver WhatsApp number (+2010...) first', 'error');
+            const message = (document.getElementById('testWaMessage')?.value || '').trim() || undefined;
+            if (!to || !/\d{6,}/.test(to.replace(/[^\d]/g, ''))) {
+                if (lbl) { lbl.className = 'text-[11.5px] font-semibold text-rose-500'; lbl.innerText = 'Enter a valid phone number (e.g. 01551015635 or +2010...)'; }
+                showToast('Enter a valid receiver WhatsApp phone number with digits', 'error');
                 return;
             }
-            if (lbl) { lbl.className = 'text-[11px] font-medium text-amber-500'; lbl.innerText = 'Sending via WhatsApp...'; }
+            if (lbl) { lbl.className = 'text-[11.5px] font-semibold text-amber-500'; lbl.innerText = 'Sending via WhatsApp...'; }
             try {
                 const res = await apiFetch('/api/notifications/test-whatsapp', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ to })
+                    body: JSON.stringify({ to, message })
                 });
                 const d = await res.json();
                 if (!res.ok) {
