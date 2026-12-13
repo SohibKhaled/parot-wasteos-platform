@@ -107,15 +107,15 @@ function createDefaultIntegrationsConfig() {
             port: Number(process.env.SMTP_PORT) || 587,
             user: process.env.SMTP_USER || '',
             passEnc: '',
-            from: process.env.SMTP_FROM || process.env.SMTP_USER || 'alerts@parot-wasteos.com',
+            from: process.env.SMTP_FROM || process.env.SMTP_USER || 'alerts@swm-platform.com',
             alertRecipients: process.env.ALERT_EMAIL_TO || ''
         },
-        smsmisr: { enabled: false, username: '', passwordEnc: '', sender: 'PAROT', environment: '1' },
+        smsmisr: { enabled: false, username: '', passwordEnc: '', sender: 'SWM', environment: '1' },
         whatsapp: {
             enabled: false,
             mode: 'qr_web', // 'qr_web' | 'meta_cloud'
             gatewayUrl: process.env.WHATSAPP_GATEWAY_URL || '',
-            sessionName: 'parot-sender',
+            sessionName: 'swm-sender',
             sessionStatus: 'disconnected', // 'disconnected' | 'qr_ready' | 'connected'
             connectedPhone: '',
             connectedName: '',
@@ -177,6 +177,36 @@ const DEFAULT_TENANTS = [
                 fill: 0, heightCm: 120, temp: 24, angle: 0, battery: 100, voltageV: 3.6, rssi: -65,
                 imei: '864317087587096', serial: '864317087587096', model: 'DF703 4G Live Sensor', isLive: true
             }
+        ]
+    },
+    {
+        id: 'swm_client',
+        title: 'SWM — Enterprise Client',
+        shortName: 'SWM • Client Ops',
+        sub: 'Isolated Client Workspace',
+        city: 'Cairo',
+        hardwareMode: 'demo',
+        color: '#06B6D4',
+        sec: '#10B981',
+        center: [30.0444, 31.2357],
+        zoom: 14,
+        anchors: {
+            depot: [30.0520, 31.2240, 'Client Operations Depot'],
+            landfill: [30.0310, 31.2580, 'Central Transfer Station'],
+            streets: [
+                [30.0465, 31.2330, 'Sector A Main Blvd'], [30.0410, 31.2410, 'Commercial Zone Rd'],
+                [30.0490, 31.2450, 'North District Loop'], [30.0385, 31.2290, 'West Gate Avenue']
+            ]
+        },
+        drivers: [
+            { id: 'swm-d1', name: 'Karim Adel', truck: 'Truck #301 (Mercedes)', homeDepot: 'Client Operations Depot' },
+            { id: 'swm-d2', name: 'Omar Hassan', truck: 'Truck #302 (Isuzu)', homeDepot: 'Client Operations Depot' }
+        ],
+        seedBins: [
+            { id: 301, code: 'CL-01', name: 'CL-01 • Sector A Main Blvd', street: 'Sector A Main Blvd', category: 'Smart Curb Bin 660L', lat: 30.0465, lng: 31.2330, fill: 86, heightCm: 17, temp: 28, angle: 1, battery: 91, voltageV: 3.57, rssi: -67, imei: '860761079948301', serial: '860761079948301', model: 'DF703 Client Sensor', isLive: false },
+            { id: 302, code: 'CL-02', name: 'CL-02 • Commercial Zone Rd', street: 'Commercial Zone Rd', category: 'Underground Compactor 1100L', lat: 30.0410, lng: 31.2410, fill: 48, heightCm: 62, temp: 26, angle: 0, battery: 95, voltageV: 3.60, rssi: -63, imei: '860761079948302', serial: '860761079948302', model: 'DF703 Client Sensor', isLive: false },
+            { id: 303, code: 'CL-03', name: 'CL-03 • North District Loop', street: 'North District Loop', category: 'Smart Curb Bin 660L', lat: 30.0490, lng: 31.2450, fill: 93, heightCm: 8, temp: 30, angle: 2, battery: 84, voltageV: 3.53, rssi: -70, imei: '860761079948303', serial: '860761079948303', model: 'DF703 Client Sensor', isLive: false },
+            { id: 304, code: 'CL-04', name: 'CL-04 • West Gate Avenue', street: 'West Gate Avenue', category: 'Smart Curb Bin 240L', lat: 30.0385, lng: 31.2290, fill: 29, heightCm: 85, temp: 24, angle: 0, battery: 98, voltageV: 3.62, rssi: -61, imei: '860761079948304', serial: '860761079948304', model: 'DF703 Client Sensor', isLive: false }
         ]
     },
     {
@@ -403,7 +433,12 @@ function loadTenantsAndStates() {
     try {
         if (fs.existsSync(TENANTS_FILE)) {
             const loaded = JSON.parse(fs.readFileSync(TENANTS_FILE, 'utf8'));
-            if (Array.isArray(loaded) && loaded.length) tenantsStore = loaded;
+            if (Array.isArray(loaded) && loaded.length) {
+                tenantsStore = loaded;
+                DEFAULT_TENANTS.forEach(dt => {
+                    if (!tenantsStore.some(t => t.id === dt.id)) tenantsStore.push(JSON.parse(JSON.stringify(dt)));
+                });
+            }
         }
     } catch {}
     // Physical DB-per-tenant files take precedence; fallback to legacy tenant_states.json
@@ -1315,6 +1350,20 @@ function loadUsersStore() {
             passwordHash: hashPassword('KafdAdmin#2026'),
             role: 'Admin',
             tenantId: 'kafd',
+            canSwitchTenants: false,
+            status: 'approved',
+            permissions: [...ALL_PERMISSIONS],
+            createdAt: now,
+            approvedAt: now,
+            approvedBy: 'system-bootstrap'
+        },
+        {
+            id: 'u-swm-client-admin',
+            name: 'Client Operations Admin',
+            email: 'client@swm-ops.com',
+            passwordHash: hashPassword('SwmClient#2026'),
+            role: 'Admin',
+            tenantId: 'swm_client',
             canSwitchTenants: false,
             status: 'approved',
             permissions: [...ALL_PERMISSIONS],
@@ -2868,7 +2917,7 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
         const port = Number(smtpCfg?.port || process.env.SMTP_PORT) || 587;
         const user = cleanStr(smtpCfg?.user || process.env.SMTP_USER || '', 120);
         const pass = smtpCfg?.passEnc ? decryptSecret(smtpCfg.passEnc) : (process.env.SMTP_PASS || '');
-        const from = cleanStr(smtpCfg?.from || process.env.SMTP_FROM || user || 'alerts@parot-wasteos.com', 120);
+        const from = cleanStr(smtpCfg?.from || process.env.SMTP_FROM || user || 'alerts@swm-platform.com', 120);
         const toAddr = cleanStr(to || '', 120);
         if (!host || !toAddr) return reject(new Error('SMTP host and recipient email are required'));
 
@@ -2917,7 +2966,7 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
             return resp;
         };
 
-        const fromDomain = (from.split('@')[1] || 'parot-wasteos.com').replace(/[^a-zA-Z0-9.-]/g, '');
+        const fromDomain = (from.split('@')[1] || 'swm-platform.com').replace(/[^a-zA-Z0-9.-]/g, '');
 
         const runProtocol = async (activeSock, alreadyTls) => {
             await sendCmd(activeSock, null, [220]);
@@ -2953,12 +3002,12 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
             await sendCmd(activeSock, `MAIL FROM:<${from}>`, [250]);
             await sendCmd(activeSock, `RCPT TO:<${toAddr}>`, [250, 251]);
             await sendCmd(activeSock, 'DATA', [354]);
-            const boundary = `parot_${Date.now().toString(36)}`;
+            const boundary = `swm_${Date.now().toString(36)}`;
             const msgId = `<${crypto.randomUUID()}@${fromDomain}>`;
             const mime = [
                 `Date: ${new Date().toUTCString()}`,
                 `Message-ID: ${msgId}`,
-                `From: PAROT WasteOS Alerts <${from}>`,
+                `From: SWM Alerts <${from}>`,
                 `To: <${toAddr}>`,
                 `Subject: ${subject}`,
                 `MIME-Version: 1.0`,
@@ -3036,7 +3085,7 @@ async function startRealWhatsAppSession(tenantId, resetAuth = false) {
         auth: state,
         logger: waSilentLogger,
         printQRInTerminal: false,
-        browser: ['PAROT WasteOS', 'Chrome', '120.0'],
+        browser: ['SWM Platform', 'Chrome', '120.0'],
         syncFullHistory: false,
         markOnlineOnConnect: false
     });
@@ -3172,7 +3221,7 @@ async function sendWhatsAppAlertMessage(cfg, recipientPhone, messageText, tenant
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    session: wa.sessionName || 'parot-sender',
+                    session: wa.sessionName || 'swm-sender',
                     chatId: `${phone.replace(/[^\d]/g, '')}@c.us`,
                     text: messageText
                 }),
@@ -3260,9 +3309,9 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
                     try {
                         const smtpInfo = await sendSmtpEmail(cfg.smtp, {
                             to: u.email,
-                            subject: `[PAROT WasteOS] ${title}`,
+                            subject: `[SWM] ${title}`,
                             text: `${title}\n${bodyText}\nTime: ${new Date().toISOString()}`,
-                            html: `<div style="font-family:Arial,sans-serif;padding:16px;border:1px solid #e5e7eb;border-radius:12px;"><h2 style="color:#E2475F;margin:0 0 8px;">${title}</h2><p style="margin:0 0 8px;color:#0D2440;">${bodyText}</p><small style="color:#64748B;">PAROT WasteOS Real-Time IoT Monitor &bull; ${new Date().toISOString()}</small></div>`
+                            html: `<div style="font-family:Arial,sans-serif;padding:16px;border:1px solid #e5e7eb;border-radius:12px;"><h2 style="color:#E2475F;margin:0 0 8px;">${title}</h2><p style="margin:0 0 8px;color:#0D2440;">${bodyText}</p><small style="color:#64748B;">SWM Real-Time IoT Monitor &bull; ${new Date().toISOString()}</small></div>`
                         });
                         recordChannelOutcome(cbKey, true);
                         detail = `SMTP Email sent via ${smtpInfo.host}:${smtpInfo.port} to ${smtpInfo.to}`;
@@ -3286,7 +3335,7 @@ async function dispatchMultiChannelNotification(tenantId, alarm) {
                                 environment: Number(cfg.smsmisr.environment || 1),
                                 username: cfg.smsmisr.username,
                                 password: pw,
-                                sender: cfg.smsmisr.sender || 'PAROT',
+                                sender: cfg.smsmisr.sender || 'SWM',
                                 mobile: prefs.phone,
                                 language: 2,
                                 message: bodyText.slice(0, 160)
@@ -3812,7 +3861,7 @@ const server = http.createServer(async (req, res) => {
         const secretBase32 = base32Encode(crypto.randomBytes(20));
         actor.totpPendingSecretEnc = encryptSecret(secretBase32);
         saveUsersStore();
-        const issuer = encodeURIComponent('PAROT WasteOS');
+        const issuer = encodeURIComponent('SWM Platform');
         const label = encodeURIComponent(`${actor.email}`);
         const otpauthUri = `otpauth://totp/${issuer}:${label}?secret=${secretBase32}&issuer=${issuer}`;
         return sendJson(res, 200, { ok: true, secret: secretBase32, otpauthUri }, req);
@@ -3880,10 +3929,13 @@ const server = http.createServer(async (req, res) => {
                 targetEmail = roleReq === 'Driver' ? 'driver201@palmhills.demo' : 'admin@palmhills.demo';
             } else if (reqTenant === 'kafd') {
                 targetEmail = 'admin@kafd.demo';
+            } else if (reqTenant === 'swm_client' || roleReq === 'Client Admin') {
+                targetEmail = 'client@swm-ops.com';
             } else {
                 const demoEmailMap = {
                     'Super Admin': 'admin@tmg-madinaty.com',
                     Admin: 'ops.admin@tmg-madinaty.com',
+                    'Client Admin': 'client@swm-ops.com',
                     Supervisor: 'ops@tmg-madinaty.com',
                     Driver: 'driver101@tmg-madinaty.com',
                     Auditor: 'audit@tmg-madinaty.com'
@@ -4497,12 +4549,12 @@ const server = http.createServer(async (req, res) => {
                 from: cleanStr(body.from || cfg.smtp?.from || body.user || cfg.smtp?.user || '', 120),
                 passEnc: (body.pass && body.pass !== '••••••••') ? encryptSecret(body.pass) : cfg.smtp?.passEnc
             };
-            const senderAddr = smtpCfg.from || smtpCfg.user || 'alerts@parot-wasteos.com';
+            const senderAddr = smtpCfg.from || smtpCfg.user || 'alerts@swm-platform.com';
             const info = await sendSmtpEmail(smtpCfg, {
                 to,
-                subject: cleanStr(body.subject || `[PAROT WasteOS] Live SMTP Verification (${tenantId})`, 160),
-                text: `This is a live SMTP verification email from PAROT WasteOS.\nSender: ${senderAddr}\nTenant: ${tenantId}\nTime: ${new Date().toISOString()}`,
-                html: `<div style="font-family:Arial,sans-serif;padding:18px;border:1px solid #e5e7eb;border-radius:12px;"><h2 style="color:#153D6B;margin:0 0 8px;">PAROT WasteOS — Live Email Verified</h2><p style="margin:0 0 8px;">Your SMTP sender (<b>${senderAddr}</b>) delivered this test email to <b>${to}</b>.</p><small style="color:#64748B;">${new Date().toISOString()}</small></div>`
+                subject: cleanStr(body.subject || `[SWM] Live SMTP Verification (${tenantId})`, 160),
+                text: `This is a live SMTP verification email from SWM.\nSender: ${senderAddr}\nTenant: ${tenantId}\nTime: ${new Date().toISOString()}`,
+                html: `<div style="font-family:Arial,sans-serif;padding:18px;border:1px solid #e5e7eb;border-radius:12px;"><h2 style="color:#153D6B;margin:0 0 8px;">SWM — Live Email Verified</h2><p style="margin:0 0 8px;">Your SMTP sender (<b>${senderAddr}</b>) delivered this test email to <b>${to}</b>.</p><small style="color:#64748B;">${new Date().toISOString()}</small></div>`
             });
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'SMTP_TEST_SENT', target: to, status: 'ALLOWED', ip, details: `Sent via ${info.host}:${info.port} (${info.messageId})` });
             return sendJson(res, 200, { ok: true, from: senderAddr, to, ...info }, req);
@@ -4522,7 +4574,7 @@ const server = http.createServer(async (req, res) => {
             const body = await readJsonBody(req);
             const phone = cleanStr(body.phone || body.to || cfg.whatsapp?.alertRecipients?.split(',')[0] || '', 32);
             if (!phone) return sendJson(res, 400, { error: 'Receiver WhatsApp phone number is required' }, req);
-            const msg = cleanStr(body.message || `PAROT WasteOS Test Alert (${tenantId}): Your WhatsApp sender is connected and working!`, 500);
+            const msg = cleanStr(body.message || `SWM Test Alert (${tenantId}): Your WhatsApp sender is connected and working!`, 500);
             const detail = await sendWhatsAppAlertMessage(cfg, phone, msg, tenantId);
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'WHATSAPP_TEST_SENT', target: phone, status: 'ALLOWED', ip, details: detail });
             return sendJson(res, 200, { ok: true, to: phone, sender: cfg.whatsapp?.connectedPhone || '', detail }, req);

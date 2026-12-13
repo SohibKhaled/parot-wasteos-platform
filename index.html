@@ -11,7 +11,7 @@
             if (saved === "light" || saved === "dark") document.querySelector('meta[name="color-scheme"]').content = saved;
         } catch (e) {}
     </script>
-    <title>Smart Waste Solution — TMG | Madinaty Operations</title>
+    <title>SWM — Smart Waste Management Platform</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#D97706">
 
@@ -870,14 +870,14 @@
             </div>
 
             <div class="space-y-1.5">
-                <div class="font-display text-3xl font-black tracking-tight parot-gradient-text">PAROT WasteOS</div>
+                <div class="font-display text-3xl font-black tracking-tight parot-gradient-text">SWM</div>
                 <p id="bootStatusLabel" class="text-xs font-semibold text-sub" data-i18n="boot_step_1">Preparing sharp vector maps &amp; 36 smart bins...</p>
             </div>
 
             <div class="w-full max-w-[260px] space-y-2">
                 <progress id="bootProgressBar" max="100" value="18" aria-label="Loading workspace assets" class="parot-progress w-full h-2"></progress>
                 <div class="flex justify-between text-[11px] font-semibold text-dim">
-                    <span>PAROT IoT Core</span>
+                    <span>SWM IoT Core</span>
                     <span id="bootPctLabel">18%</span>
                 </div>
             </div>
@@ -981,6 +981,7 @@
                             <label for="loginTenantSelect" class="block text-xs font-semibold text-sub mb-1.5" data-i18n="lbl_workspace">Compound / Tenant</label>
                             <select id="loginTenantSelect" name="workspace" class="apple-input w-full px-3 py-2 text-xs font-semibold">
                                 <option value="tmg" selected>TMG — Madinaty (Live)</option>
+                                <option value="swm_client">SWM — Enterprise Client (No TMG)</option>
                                 <option value="palm_hills">Palm Hills — New Cairo</option>
                                 <option value="kafd">KAFD — Riyadh</option>
                             </select>
@@ -990,6 +991,7 @@
                             <select id="loginRoleSelect" name="role" onchange="applyPreLoginRoleSelection()" class="apple-input w-full px-3 py-2 text-xs font-semibold">
                                 <option value="Super Admin" selected>Super Admin (All + Security/SLA/API)</option>
                                 <option value="Admin">Admin (Ops + Email &amp; WhatsApp)</option>
+                                <option value="Client Admin">Client Admin (Isolated — No TMG)</option>
                                 <option value="Supervisor">Operations Supervisor</option>
                                 <option value="Driver">Driver (Mobile GPS)</option>
                                 <option value="Auditor">Security Auditor</option>
@@ -1076,9 +1078,9 @@
                             <span class="w-7 h-7 rounded-full bg-amber-500/15 text-amber-500 font-bold flex items-center justify-center shrink-0">SA</span>
                             <span class="truncate font-semibold text-main">Super Admin (All)</span>
                         </button>
-                        <button type="button" onclick="quickLogin('tmg', 'Admin', 'ops.admin@tmg-madinaty.com')" class="soft-well p-2.5 text-start hover:opacity-90 transition flex items-center gap-2 border border-emerald-500/30">
-                            <span class="w-7 h-7 rounded-full bg-emerald-500/15 text-emerald-500 font-bold flex items-center justify-center shrink-0">AD</span>
-                            <span class="truncate font-semibold text-main">Admin (Email &amp; WA)</span>
+                        <button type="button" onclick="quickLogin('swm_client', 'Client Admin', 'client@swm-ops.com')" class="soft-well p-2.5 text-start hover:opacity-90 transition flex items-center gap-2 border border-[#06B6D4]/40">
+                            <span class="w-7 h-7 rounded-full bg-[#06B6D4]/15 text-[#06B6D4] font-bold flex items-center justify-center shrink-0">CL</span>
+                            <span class="truncate font-semibold text-main">Client Admin (No TMG)</span>
                         </button>
                         <button type="button" onclick="quickLogin('tmg', 'Supervisor', 'ops@tmg-madinaty.com')" class="soft-well p-2.5 text-start hover:opacity-90 transition flex items-center gap-2">
                             <span class="w-7 h-7 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] font-bold flex items-center justify-center shrink-0">OP</span>
@@ -1372,7 +1374,7 @@
             <div class="p-3.5 border-t border-hair space-y-2.5 shrink-0">
                 <div class="soft-well p-3 flex items-center justify-between gap-2">
                     <div class="sb-hide min-w-0">
-                        <div id="activeUserEmailLbl" class="text-xs font-bold text-main truncate">admin@parot.io</div>
+                        <div id="activeUserEmailLbl" class="text-xs font-bold text-main truncate">admin@swm-platform.com</div>
                         <div id="activeUserRoleLbl" class="text-[11px] font-semibold" style="color: var(--brand-strong);">Administrator</div>
                     </div>
                     <button type="button" onclick="signOutPlatform()" class="w-8 h-8 rounded-full bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-xs flex items-center justify-center shrink-0" title="Sign out" aria-label="Sign out">
@@ -1877,9 +1879,9 @@
                     </div>
 
                     <details class="explainer-box">
-                        <summary><span>How PAROT detects and groups safety alerts automatically</span></summary>
+                        <summary><span>How SWM detects and groups safety alerts automatically</span></summary>
                         <p class="text-xs text-sub mt-2.5 leading-relaxed">
-                            Every bin sensor reports fill height, internal heat, tilt angle, and battery level. Whenever any reading crosses the exact limits you set in <strong>Admin Preferences</strong>, PAROT immediately highlights it here, rings the alert banner on Overview, and places those bins at the top of every AI Truck Route.
+                            Every bin sensor reports fill height, internal heat, tilt angle, and battery level. Whenever any reading crosses the exact limits you set in <strong>Admin Preferences</strong>, SWM immediately highlights it here, rings the alert banner on Overview, and places those bins at the top of every AI Truck Route.
                         </p>
                     </details>
 
@@ -2441,9 +2443,9 @@
                     </div>
 
                     <details class="explainer-box">
-                        <summary><span>How PAROT calculates your 34% fuel and distance savings</span></summary>
+                        <summary><span>How SWM calculates your 34% fuel and distance savings</span></summary>
                         <p class="text-xs text-sub mt-2.5 leading-relaxed">
-                            Instead of sending trucks down every street to check mostly empty bins, PAROT only dispatches trucks to bins above your threshold (currently <strong id="repThreshMirror">80%</strong>) and orders stops along real roads from your Garage to Recycling Center and back.
+                            Instead of sending trucks down every street to check mostly empty bins, SWM only dispatches trucks to bins above your threshold (currently <strong id="repThreshMirror">80%</strong>) and orders stops along real roads from your Garage to Recycling Center and back.
                         </p>
                     </details>
 
@@ -2683,7 +2685,7 @@
                                         </div>
                                         <div>
                                             <label for="testWaMessage" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Custom Test Message (Optional)</label>
-                                            <input id="testWaMessage" type="text" placeholder="PAROT WasteOS Test Alert!" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500">
+                                            <input id="testWaMessage" type="text" placeholder="SWM Test Alert!" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500">
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2">
@@ -3176,7 +3178,7 @@
                                     </ul>
                                 </div>
                                 <div class="soft-well p-3.5 space-y-1.5">
-                                    <div class="font-bold text-main"><i class="fa-solid fa-lock text-[#EC4899] me-1.5"></i>PAROT Application Hardening</div>
+                                    <div class="font-bold text-main"><i class="fa-solid fa-lock text-[#EC4899] me-1.5"></i>SWM Application Hardening</div>
                                     <ul class="text-sub space-y-1">
                                         <li>&bull; HMAC Signature + Rotating API Keys</li>
                                         <li>&bull; Strict Input Schema &amp; Rate Limiting</li>
@@ -3625,7 +3627,7 @@
                 urgent_see_btn: 'See Why & Details', urgent_send_btn: 'Send Nearest Truck',
                 f_all: 'All', f_full: 'Full', f_mid: 'Half', f_low: 'Low', f_batt: 'Battery',
                 map_trucks: 'Trucks', map_recenter: 'Re-center', add_device_btn: 'Add Device', add_user_btn: 'Add User', add_user_title: 'Add New User', manage_users_title: 'Manage Users, Access Approvals & Privileges (RBAC)', map_street: 'Street HD', map_sat: 'Satellite', map_list: 'List', legend_truck: 'Live Truck',
-                ai_fab_title: 'AI Assistant', ai_dock_title: 'PAROT AI Operations Assistant',
+                ai_fab_title: 'AI Assistant', ai_dock_title: 'SWM AI Operations Assistant',
                 kpi_online: 'Sensors Online', kpi_stops_today: 'Stops Today',
                 drv_tbt_lbl: 'Turn-by-Turn Defined Route Navigation', drv_apps_title: 'Driver Location Options: Web Platform GPS + Dedicated Mobile Apps',
                 drv_apps_sub: 'Drivers can stream live GPS immediately from the browser, or clients can enable the dedicated native Android & iOS Driver App add-on for locked-screen background GPS.',
@@ -3670,7 +3672,7 @@
                 urgent_see_btn: 'عرض السبب والتفاصيل', urgent_send_btn: 'توجيه أقرب شاحنة',
                 f_all: 'الكل', f_full: 'ممتلئ', f_mid: 'متوسط', f_low: 'منخفض', f_batt: 'بطارية',
                 map_trucks: 'الشاحنات', map_recenter: 'توسيط', add_device_btn: 'إضافة جهاز', add_user_btn: 'إضافة مستخدم', add_user_title: 'إضافة مستخدم جديد', manage_users_title: 'إدارة المستخدمين والصلاحيات (RBAC)', map_street: 'خريطة شوارع HD', map_sat: 'قمر صناعي', map_list: 'قائمة', legend_truck: 'شاحنة مباشرة',
-                ai_fab_title: 'المساعد الذكي AI', ai_dock_title: 'مساعد تشغيل PAROT الذكي',
+                ai_fab_title: 'المساعد الذكي AI', ai_dock_title: 'مساعد تشغيل SWM الذكي',
                 kpi_online: 'السنسورات أونلاين', kpi_stops_today: 'محطات اليوم',
                 drv_tbt_lbl: 'ملاحة السائق لحظة بلحظة على المسار المحدد', drv_apps_title: 'خيارات تتبع السائق: GPS من الموقع + تطبيق Android & iOS مخصص',
                 drv_apps_sub: 'يمكن للسائق بث موقعه مباشرة من المتصفح فوراً، أو يمكن للعميل تفعيل تطبيق الموبايل الأصلي (Android/iOS) للتتبع المستمر حتى مع قفل الشاشة.',
@@ -3715,7 +3717,7 @@
                 urgent_see_btn: 'Voir détails', urgent_send_btn: 'Envoyer le camion',
                 f_all: 'Tous', f_full: 'Pleins', f_mid: 'Moyens', f_low: 'Bas', f_batt: 'Batterie',
                 map_trucks: 'Camions', map_recenter: 'Recentrer', add_device_btn: 'Ajouter', map_street: 'Carte HD', map_sat: 'Satellite', map_list: 'Liste', legend_truck: 'Camion en direct',
-                ai_fab_title: 'Assistant IA', ai_dock_title: 'Assistant IA Opérations PAROT',
+                ai_fab_title: 'Assistant IA', ai_dock_title: 'Assistant IA Opérations SWM',
                 kpi_online: 'Capteurs en ligne', kpi_stops_today: 'Arrêts du jour',
                 drv_tbt_lbl: 'Navigation virage par virage sur itinéraire défini', drv_apps_title: 'Options GPS Chauffeur : Web + Applications Natives Android & iOS',
                 drv_apps_sub: 'Diffusion GPS immédiate depuis le navigateur, ou application native Android & iOS en option pour le suivi GPS en arrière-plan écran verrouillé.',
@@ -3949,14 +3951,19 @@
             } else if (tenant === 'kafd') {
                 emailInp.value = 'admin@kafd.demo';
                 if (passInp) passInp.value = 'KafdAdmin#2026';
+            } else if (tenant === 'swm_client') {
+                emailInp.value = 'client@swm-ops.com';
+                if (passInp) passInp.value = 'SwmClient#2026';
             } else {
                 const roleEmails = {
-                    Admin: ['admin@tmg-madinaty.com', 'TmgAdmin#2026'],
+                    'Super Admin': ['admin@tmg-madinaty.com', 'TmgAdmin#2026'],
+                    Admin: ['ops.admin@tmg-madinaty.com', 'TmgOpsAdmin#2026'],
+                    'Client Admin': ['client@swm-ops.com', 'SwmClient#2026'],
                     Supervisor: ['ops@tmg-madinaty.com', 'TmgOps#2026'],
                     Driver: ['driver101@tmg-madinaty.com', 'TmgDriver#2026'],
                     Auditor: ['audit@tmg-madinaty.com', 'TmgAudit#2026']
                 };
-                const pair = roleEmails[role] || roleEmails.Admin;
+                const pair = roleEmails[role] || roleEmails['Super Admin'];
                 emailInp.value = pair[0];
                 if (passInp) passInp.value = pair[1];
             }
@@ -4041,9 +4048,16 @@
                     hint: '<i class="fa-solid fa-shield-halved text-amber-500 me-1"></i>Super Admin sees all tabs including <b>Sensors &amp; APIs</b>, <b>Cloud Hosting &amp; SLA</b>, and <b>OWASP &amp; Security</b>.'
                 },
                 'Admin': {
+                    tenant: 'tmg',
                     email: 'ops.admin@tmg-madinaty.com',
                     pass: 'TmgOpsAdmin#2026',
                     hint: '<i class="fa-solid fa-bell text-emerald-500 me-1"></i>Admin sees Operations + <b>Email &amp; WhatsApp</b> configs (without Security, SLA, or API Docs).'
+                },
+                'Client Admin': {
+                    tenant: 'swm_client',
+                    email: 'client@swm-ops.com',
+                    pass: 'SwmClient#2026',
+                    hint: '<i class="fa-solid fa-building-lock text-[#06B6D4] me-1"></i>Isolated Client Admin — <b>cannot see TMG</b> or any other client workspace.'
                 },
                 'Supervisor': {
                     email: 'ops@tmg-madinaty.com',
@@ -4062,6 +4076,9 @@
                 }
             };
             const p = presets[roleVal] || presets['Super Admin'];
+            const tenantEl = document.getElementById('loginTenantSelect');
+            if (tenantEl && p.tenant) tenantEl.value = p.tenant;
+            else if (tenantEl && roleVal === 'Super Admin') tenantEl.value = 'tmg';
             if (emailEl) emailEl.value = p.email;
             if (passEl) passEl.value = p.pass;
             if (hintEl) hintEl.innerHTML = p.hint;
@@ -4309,6 +4326,7 @@
 
         function applyTenantTheme(t) {
             const meta = TENANTS[t] || TENANTS.tmg || Object.values(TENANTS)[0];
+            document.title = `SWM — ${meta.shortName || meta.title}`;
             document.getElementById('brandTitle').innerText = meta.title;
             document.getElementById('brandSubtitle').innerText = meta.sub;
             document.getElementById('customBrandInput').value = meta.title;
@@ -5467,7 +5485,7 @@
             const rows = ['Bin,Street,Fill%,TempC,Position,Signal,Battery', ...getScopedBins().map(b => `${b.code},"${b.street}",${b.fill},${b.temp},${isBinTilted(b) ? 'Tilted' : 'Upright'},${signalQualityLabel(b.rssi).label},"${batteryText(b)}"`)];
             const a = document.createElement('a');
             a.href = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
-            a.download = 'parot-smart-bins-report.csv'; a.click();
+            a.download = 'swm-smart-bins-report.csv'; a.click();
             logPlatformStory('Exported Spreadsheet', 'Generated clean CSV inventory with plain signal labels and current admin safety statuses.');
             showToast('Downloaded spreadsheet report', 'success');
         }
@@ -6368,7 +6386,7 @@
                 };
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(new Blob([JSON.stringify(fullBundle, null, 2)], { type: 'application/json' }));
-                a.download = `parot-wasteos-migration-${new Date().toISOString().slice(0, 10)}.json`;
+                a.download = `swm-migration-${new Date().toISOString().slice(0, 10)}.json`;
                 a.click();
                 logPlatformStory('Full Platform Migration Exported', `Exported complete tenant, rules, schedules, and device bundle (${bins.length} bins).`, 'success');
                 showToast('Exported Full Migration Bundle (.json)', 'success');
@@ -6814,7 +6832,7 @@
                 const d = await res.json();
                 if (!res.ok) return showToast(d.error || 'Action denied', 'error');
                 showToast('Guided AI action executed cleanly', 'success');
-                appendChatBubble('PAROT AI Assistant', `Action executed cleanly: ${JSON.stringify(d.results || d)}`, [], false, null, { provenance: ['REAL DATA'], toolsUsed: ['vrp_auto_scheduler'] });
+                appendChatBubble('SWM AI Assistant', `Action executed cleanly: ${JSON.stringify(d.results || d)}`, [], false, null, { provenance: ['REAL DATA'], toolsUsed: ['vrp_auto_scheduler'] });
                 pollLiveBackendSync(false);
             } catch (e) {
                 showToast('Failed to execute AI action', 'error');
@@ -6832,7 +6850,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok) {
-                    appendChatBubble('PAROT AI Assistant', data.error || 'Please sign in first to query live operations.', [], false);
+                    appendChatBubble('SWM AI Assistant', data.error || 'Please sign in first to query live operations.', [], false);
                     return;
                 }
                 if (data.dailyBudget) {
@@ -6841,15 +6859,15 @@
                     if (mEl) mEl.innerText = `${data.aiMeta?.model || 'Grounded Live Engine'} • $${Number(b.estimatedUsdToday || 0).toFixed(2)} / $${Number(b.dailyUsdCap || 5).toFixed(2)} • ${b.reqsToday}/${b.dailyReqCap} reqs`;
                 }
                 const lbl = data.aiMeta?.mode && !data.aiMeta.mode.includes('fallback') && data.aiMeta.mode !== 'grounded_local_engine'
-                    ? `PAROT AI (${data.aiMeta.model || data.aiMeta.mode})`
-                    : 'PAROT AI Assistant';
+                    ? `SWM AI (${data.aiMeta.model || data.aiMeta.mode})`
+                    : 'SWM AI Assistant';
                 appendChatBubble(lbl, data.reply, data.actions || [], false, data.proposedAction || null, {
                     provenance: data.provenance || ['REAL DATA'],
                     toolsUsed: data.toolsUsed || [],
                     richCards: data.richCards || []
                 });
             } catch (e) {
-                appendChatBubble('PAROT AI Assistant', 'Connection error querying live operations.', [], false);
+                appendChatBubble('SWM AI Assistant', 'Connection error querying live operations.', [], false);
             }
         }
 
@@ -8282,7 +8300,7 @@
             const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = 'PAROT_WasteOS_3Month_History.csv';
+            a.download = 'SWM_3Month_History.csv';
             document.body.appendChild(a); a.click(); a.remove();
             logPlatformStory('Exported 3-Month Excel History', 'Downloaded 90-day bin telemetry, route compliance %, and operating cost savings CSV (UTF-8 BOM Excel ready).', 'success');
             showToast('Downloaded 3-Month History Excel CSV (90 days)', 'success');
@@ -8314,7 +8332,7 @@
 
         async function downloadBackupSnapshot() {
             let payload = {
-                format: 'PAROT-DR-SNAPSHOT-V1', createdAt: new Date().toISOString(),
+                format: 'SWM-DR-SNAPSHOT-V1', createdAt: new Date().toISOString(),
                 rtoTargetMinutes: 45, rpoTargetMinutes: 5, binsCount: bins.length, bins, settings, schedules
             };
             try {
@@ -8324,10 +8342,10 @@
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
-            a.download = `PAROT_DR_Snapshot_${new Date().toISOString().slice(0, 10)}.json`;
+            a.download = `SWM_DR_Snapshot_${new Date().toISOString().slice(0, 10)}.json`;
             document.body.appendChild(a); a.click(); a.remove();
             document.getElementById('drLastSnapInfo').innerText = `Latest verified snapshot exported (${new Date().toLocaleTimeString()}) — ready for < 1 hour server restore.`;
-            logPlatformStory('Exported Disaster Recovery Backup', 'Generated encrypted-ready PAROT-DR-SNAPSHOT-V1 with SHA-256 checksum.', 'success');
+            logPlatformStory('Exported Disaster Recovery Backup', 'Generated encrypted-ready SWM-DR-SNAPSHOT-V1 with SHA-256 checksum.', 'success');
             showToast('DR Backup Snapshot downloaded', 'success');
         }
 

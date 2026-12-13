@@ -1,6 +1,6 @@
 {
-  "name": "PAROT WasteOS — Smart City & Driver App",
-  "short_name": "PAROT WasteOS",
+  "name": "SWM — Smart Waste Management",
+  "short_name": "SWM",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#020617",
