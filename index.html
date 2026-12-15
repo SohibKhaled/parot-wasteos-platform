@@ -729,6 +729,74 @@
             .bin-pin-alarm, .animated-route-dash { animation: none !important; }
         }
 
+        /* Theme-adaptive Email & WhatsApp Configurations */
+        .cfg-panel {
+            background: rgba(15, 23, 42, 0.03);
+            border: 1.5px solid rgba(100, 116, 139, 0.25);
+            border-radius: 1rem;
+        }
+        [data-theme="dark"] .cfg-panel, html.dark .cfg-panel {
+            background: rgba(15, 23, 42, 0.72);
+            border-color: rgba(148, 163, 184, 0.28);
+        }
+        .cfg-input {
+            width: 100%;
+            border-radius: 0.75rem;
+            border: 1.5px solid rgba(100, 116, 139, 0.35);
+            background: #FFFFFF;
+            color: #0F172A;
+            padding: 0.6rem 0.85rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            transition: border-color 150ms ease, box-shadow 150ms ease;
+        }
+        .cfg-input::placeholder { color: #64748B; }
+        [data-theme="dark"] .cfg-input, html.dark .cfg-input {
+            background: #0B1222;
+            color: #F8FAFC;
+            border-color: rgba(148, 163, 184, 0.38);
+        }
+        [data-theme="dark"] .cfg-input::placeholder, html.dark .cfg-input::placeholder {
+            color: #94A3B8;
+        }
+        .cfg-input:focus {
+            outline: none;
+            border-color: #06B6D4;
+            box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.18);
+        }
+        .cfg-label {
+            display: block;
+            font-size: 11.5px;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 0.25rem;
+        }
+        .cfg-preset-btn {
+            padding: 0.35rem 0.65rem;
+            border-radius: 0.5rem;
+            border: 1.5px solid rgba(100, 116, 139, 0.32);
+            background: rgba(15, 23, 42, 0.04);
+            color: var(--text-main);
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: border-color 150ms ease, background 150ms ease;
+        }
+        [data-theme="dark"] .cfg-preset-btn, html.dark .cfg-preset-btn {
+            background: rgba(30, 41, 59, 0.85);
+            border-color: rgba(148, 163, 184, 0.35);
+            color: #F1F5F9;
+        }
+        .cfg-preset-btn:hover { border-color: #06B6D4; }
+        .cfg-note {
+            background: rgba(6, 182, 212, 0.08);
+            border: 1px solid rgba(6, 182, 212, 0.25);
+            color: var(--text-sub);
+            border-radius: 0.75rem;
+            padding: 0.55rem 0.75rem;
+            font-size: 11px;
+        }
+
         /* =====================================================================
            CUSTOM SVG BIN ICONS, LIVE TRUCK SIMULATION MARKER & CRISP MAPS
            ===================================================================== */
@@ -1004,13 +1072,13 @@
 
                     <div>
                         <label for="loginEmail" class="block text-xs font-semibold text-sub mb-1.5" data-i18n="lbl_email">Email Address</label>
-                        <input id="loginEmail" name="email" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" value="admin@tmg-madinaty.com" required class="apple-input w-full px-3.5 py-2.5 text-sm">
+                        <input id="loginEmail" name="email" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" value="" placeholder="Enter your work email" required class="apple-input w-full px-3.5 py-2.5 text-sm">
                     </div>
 
                     <div>
                         <label for="loginPassword" class="block text-xs font-semibold text-sub mb-1.5" data-i18n="lbl_pass">Password</label>
                         <div class="relative flex items-center">
-                            <input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="4" enterkeyhint="done" value="TmgAdmin#2026" required class="apple-input w-full ps-3.5 pe-11 py-2.5 text-sm">
+                            <input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="4" enterkeyhint="done" value="" placeholder="Enter your password" required class="apple-input w-full ps-3.5 pe-11 py-2.5 text-sm">
                             <button id="toggleLoginPassBtn" type="button" aria-pressed="false" aria-label="Show password" class="absolute end-2.5 w-8 h-8 rounded-lg flex items-center justify-center text-dim hover:text-main transition">
                                 <i id="loginPassEyeIcon" class="fa-regular fa-eye text-xs" aria-hidden="true"></i>
                             </button>
@@ -1961,6 +2029,7 @@
                                         <th><button type="button" onclick="toggleColSort('rssi')" class="font-bold hover:text-main flex items-center gap-1">Connection <i class="fa-solid fa-sort text-[10px]"></i></button></th>
                                         <th><button type="button" onclick="toggleColSort('battery')" class="font-bold hover:text-main flex items-center gap-1">Battery <i class="fa-solid fa-sort text-[10px]"></i></button></th>
                                         <th>Last Update</th>
+                                        <th>Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="binsTableBody"></tbody>
@@ -2561,13 +2630,13 @@
 
                         <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
                             <!-- Real SMTP Email Alarm Configuration -->
-                            <div class="p-5 space-y-4 rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-800/70">
-                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+                            <div class="cfg-panel p-5 space-y-4">
+                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hair pb-3">
                                     <div>
                                         <span class="font-bold text-main text-sm"><i class="fa-solid fa-envelope text-[#06B6D4] me-1.5"></i>1. SMTP Email Sender</span>
                                         <p class="text-[11px] text-sub mt-0.5">Pick a provider preset or enter your SMTP details, then send a test email below.</p>
                                     </div>
-                                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold cursor-pointer">
+                                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full soft-well border border-hair text-[11px] font-bold text-main cursor-pointer">
                                         <input id="intSmtpEnabled" type="checkbox" class="w-4 h-4 accent-[#06B6D4]"><span>Enable Email Alerts</span>
                                     </label>
                                 </div>
@@ -2575,50 +2644,50 @@
                                 <!-- 1-Click Provider Presets -->
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <span class="text-[11px] font-bold text-sub me-1">Quick Preset:</span>
-                                    <button type="button" onclick="applySmtpPreset('gmail')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold text-main hover:border-[#06B6D4]">Gmail (587)</button>
-                                    <button type="button" onclick="applySmtpPreset('hostinger')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold text-main hover:border-[#06B6D4]">Hostinger (465)</button>
-                                    <button type="button" onclick="applySmtpPreset('zoho')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold text-main hover:border-[#06B6D4]">Zoho (587)</button>
-                                    <button type="button" onclick="applySmtpPreset('outlook')" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-[11px] font-bold text-main hover:border-[#06B6D4]">Outlook / 365 (587)</button>
+                                    <button type="button" onclick="applySmtpPreset('gmail')" class="cfg-preset-btn">Gmail (587)</button>
+                                    <button type="button" onclick="applySmtpPreset('hostinger')" class="cfg-preset-btn">Hostinger (465)</button>
+                                    <button type="button" onclick="applySmtpPreset('zoho')" class="cfg-preset-btn">Zoho (587)</button>
+                                    <button type="button" onclick="applySmtpPreset('outlook')" class="cfg-preset-btn">Outlook / 365 (587)</button>
                                 </div>
 
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div>
-                                        <label for="intSmtpHost" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">SMTP Server Host</label>
-                                        <input id="intSmtpHost" type="text" placeholder="e.g. smtp.gmail.com" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
+                                        <label for="intSmtpHost" class="cfg-label">SMTP Server Host</label>
+                                        <input id="intSmtpHost" type="text" placeholder="e.g. smtp.gmail.com" class="cfg-input">
                                     </div>
                                     <div>
-                                        <label for="intSmtpPort" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">SMTP Port (587 TLS / 465 SSL)</label>
-                                        <input id="intSmtpPort" type="number" value="587" placeholder="587" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-mono font-semibold focus:outline-none focus:border-[#06B6D4]">
+                                        <label for="intSmtpPort" class="cfg-label">SMTP Port (587 TLS / 465 SSL)</label>
+                                        <input id="intSmtpPort" type="number" value="587" placeholder="587" class="cfg-input font-mono font-semibold">
                                     </div>
                                     <div>
-                                        <label for="intSmtpUser" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">SMTP Username / Sender Login</label>
-                                        <input id="intSmtpUser" type="text" placeholder="e.g. alerts@yourdomain.com" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
+                                        <label for="intSmtpUser" class="cfg-label">SMTP Username / Sender Login</label>
+                                        <input id="intSmtpUser" type="text" placeholder="e.g. yourname@gmail.com" class="cfg-input">
                                     </div>
                                     <div>
-                                        <label for="intSmtpPass" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">SMTP Password / App Password</label>
+                                        <label for="intSmtpPass" class="cfg-label">SMTP Password / App Password</label>
                                         <div class="relative flex items-center">
-                                            <input id="intSmtpPass" type="password" placeholder="Enter App Password" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 ps-3.5 pe-10 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
-                                            <button type="button" onclick="toggleSmtpPassVisibility()" aria-label="Show SMTP Password" class="absolute end-2.5 w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-800 dark:hover:text-white"><i id="smtpPassEyeIco" class="fa-regular fa-eye text-xs"></i></button>
+                                            <input id="intSmtpPass" type="password" placeholder="Enter 16-char App Password" class="cfg-input !pe-10">
+                                            <button type="button" onclick="toggleSmtpPassVisibility()" aria-label="Show SMTP Password" class="absolute end-2.5 w-7 h-7 rounded-lg flex items-center justify-center text-sub hover:text-main"><i id="smtpPassEyeIco" class="fa-regular fa-eye text-xs"></i></button>
                                         </div>
                                     </div>
                                     <div>
-                                        <label for="intSmtpFrom" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">From Email (SPF/DKIM Domain)</label>
-                                        <input id="intSmtpFrom" type="email" placeholder="e.g. alerts@yourdomain.com" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
+                                        <label for="intSmtpFrom" class="cfg-label">From Email (SPF/DKIM Domain)</label>
+                                        <input id="intSmtpFrom" type="email" placeholder="e.g. yourname@gmail.com" class="cfg-input">
                                     </div>
                                     <div>
-                                        <label for="intSmtpRecipients" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Default Alarm Recipients</label>
-                                        <input id="intSmtpRecipients" type="text" placeholder="ops@domain.com, manager@domain.com" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
+                                        <label for="intSmtpRecipients" class="cfg-label">Default Alarm Recipients</label>
+                                        <input id="intSmtpRecipients" type="text" placeholder="ops@domain.com, manager@domain.com" class="cfg-input">
                                     </div>
                                 </div>
 
-                                <div class="text-[11px] text-sub bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2">
-                                    <i class="fa-solid fa-circle-info text-[#06B6D4] me-1"></i><b>Note:</b> For Gmail, enable 2-Step Verification and create a 16-character <b>App Password</b>. For custom domains, match <b>From Email</b> to your SPF/DKIM DNS records.
+                                <div class="cfg-note">
+                                    <i class="fa-solid fa-circle-info text-[#06B6D4] me-1"></i><b>Note:</b> To test with any Gmail, click <b>Gmail (587)</b>, enter your Gmail + a 16-char Google <b>App Password</b>, then test sending to any receiver Gmail below.
                                 </div>
 
-                                <div class="pt-3 border-t-2 border-slate-200 dark:border-slate-700 space-y-2">
-                                    <label for="testEmailReceiver" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200">Test Email Delivery (Enter Any Receiver Email)</label>
+                                <div class="pt-3 border-t border-hair space-y-2">
+                                    <label for="testEmailReceiver" class="cfg-label">Test Email Delivery (Enter Any Receiver Email)</label>
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <input id="testEmailReceiver" type="email" placeholder="receiver@gmail.com" class="flex-1 min-w-[200px] rounded-xl border-2 border-[#06B6D4]/60 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-[#06B6D4]">
+                                        <input id="testEmailReceiver" type="email" placeholder="receiver@gmail.com" class="cfg-input flex-1 min-w-[200px] !border-[#06B6D4]/70">
                                         <button type="button" onclick="sendDirectTestEmail()" class="px-4 py-2.5 rounded-xl bg-[#06B6D4] text-white text-xs font-bold hover:opacity-90 shadow-sm"><i class="fa-solid fa-paper-plane me-1.5"></i>Send Test Email</button>
                                     </div>
                                     <div id="smtpTestResultLbl" class="text-[11.5px] font-semibold text-sub min-h-[18px]"></div>
@@ -2626,14 +2695,14 @@
                             </div>
 
                             <!-- WhatsApp Sender Connection via QR Code (+ Meta Cloud API option) -->
-                            <div class="p-5 space-y-4 rounded-2xl border-2 border-emerald-500/35 bg-slate-50/90 dark:bg-slate-800/70">
-                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+                            <div class="cfg-panel p-5 space-y-4 !border-emerald-500/40">
+                                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-hair pb-3">
                                     <div class="flex items-center gap-2">
                                         <span class="font-bold text-main text-sm"><i class="fa-brands fa-whatsapp text-emerald-500 me-1"></i>2. WhatsApp Sender (QR Link)</span>
-                                        <span id="waQrStatusBadge" class="px-2.5 py-0.5 rounded-full bg-slate-500/15 text-sub font-bold text-[10.5px]">Disconnected</span>
+                                        <span id="waQrStatusBadge" class="px-2.5 py-0.5 rounded-full bg-slate-500/20 text-sub font-bold text-[10.5px]">Disconnected</span>
                                     </div>
                                     <div class="flex items-center gap-2">
-                                        <select id="intWaMode" onchange="toggleWaModeFields()" class="rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white px-2.5 py-1.5 text-[11px] font-bold">
+                                        <select id="intWaMode" onchange="toggleWaModeFields()" class="cfg-input !w-auto !py-1.5 !px-2.5 !text-[11px] font-bold">
                                             <option value="qr_web">QR Code Web Session</option>
                                             <option value="meta_cloud">Meta Cloud API</option>
                                         </select>
@@ -2644,48 +2713,48 @@
                                 <div id="waQrPanel" class="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
                                     <div class="sm:col-span-5 flex flex-col items-center justify-center p-3 rounded-2xl bg-white border-2 border-slate-300 min-h-[164px] shadow-sm">
                                         <img id="waQrImage" alt="WhatsApp QR Code" class="hidden w-36 h-36 rounded-lg" />
-                                        <div id="waQrPlaceholder" class="text-center text-[11.5px] text-slate-600 px-2 leading-relaxed">Click <b>Connect Sender via QR</b>, then scan from WhatsApp &rarr; <b>Linked Devices</b></div>
+                                        <div id="waQrPlaceholder" class="text-center text-[11.5px] text-slate-700 px-2 leading-relaxed">Click <b>Connect Sender via QR</b>, then scan from WhatsApp &rarr; <b>Linked Devices</b></div>
                                     </div>
                                     <div class="sm:col-span-7 space-y-3">
                                         <div class="flex flex-wrap gap-2">
                                             <button type="button" onclick="startWhatsAppQrPairing()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:opacity-90 shadow-sm"><i class="fa-solid fa-qrcode me-1.5"></i>Connect Sender via QR</button>
-                                            <button type="button" id="waQrDisconnectBtn" onclick="disconnectWhatsAppQr()" class="hidden px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 text-xs font-bold">Disconnect</button>
+                                            <button type="button" id="waQrDisconnectBtn" onclick="disconnectWhatsAppQr()" class="hidden px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-500 border border-rose-500/30 text-xs font-bold">Disconnect</button>
                                         </div>
                                         <div>
-                                            <label for="intWaSenderPhone" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Linked Sender Phone</label>
-                                            <input id="intWaSenderPhone" type="tel" readonly placeholder="Auto-filled after QR scan (+2010...)" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-slate-100 dark:bg-slate-900/70 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2 text-xs font-mono font-semibold">
+                                            <label for="intWaSenderPhone" class="cfg-label">Linked Sender Phone</label>
+                                            <input id="intWaSenderPhone" type="tel" readonly placeholder="Auto-filled after QR scan (+2010...)" class="cfg-input font-mono font-semibold opacity-85">
                                         </div>
                                         <div>
-                                            <label for="intWaRecipients" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Default Alarm Recipients</label>
-                                            <input id="intWaRecipients" type="text" placeholder="+201012345678, +201112345678" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2 text-xs font-mono font-medium focus:outline-none focus:border-emerald-500">
+                                            <label for="intWaRecipients" class="cfg-label">Default Alarm Recipients</label>
+                                            <input id="intWaRecipients" type="text" placeholder="+201012345678, +201112345678" class="cfg-input font-mono">
                                         </div>
                                         <div>
-                                            <label for="intWaGatewayUrl" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">External Gateway URL (Optional)</label>
-                                            <input id="intWaGatewayUrl" type="url" placeholder="Leave empty to use built-in WhatsApp QR" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2 text-[11.5px] font-medium focus:outline-none focus:border-emerald-500">
+                                            <label for="intWaGatewayUrl" class="cfg-label">External Gateway URL (Optional)</label>
+                                            <input id="intWaGatewayUrl" type="url" placeholder="Leave empty to use built-in WhatsApp QR" class="cfg-input">
                                         </div>
                                     </div>
                                 </div>
 
                                 <div id="waMetaPanel" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div>
-                                        <label for="intWaPhoneId" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Meta Phone Number ID</label>
-                                        <input id="intWaPhoneId" type="text" placeholder="Meta WhatsApp Phone Number ID" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2 text-xs">
+                                        <label for="intWaPhoneId" class="cfg-label">Meta Phone Number ID</label>
+                                        <input id="intWaPhoneId" type="text" placeholder="Meta WhatsApp Phone Number ID" class="cfg-input">
                                     </div>
                                     <div>
-                                        <label for="intWaAccessToken" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Meta Access Token</label>
-                                        <input id="intWaAccessToken" type="password" placeholder="Meta Access Token (Write-Only)" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2 text-xs">
+                                        <label for="intWaAccessToken" class="cfg-label">Meta Access Token</label>
+                                        <input id="intWaAccessToken" type="password" placeholder="Meta Access Token (Write-Only)" class="cfg-input">
                                     </div>
                                 </div>
 
-                                <div class="pt-3 border-t-2 border-slate-200 dark:border-slate-700 space-y-2">
+                                <div class="pt-3 border-t border-hair space-y-2">
                                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                         <div>
-                                            <label for="testWaReceiver" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Receiver Phone Number</label>
-                                            <input id="testWaReceiver" type="tel" placeholder="+201012345678 or 01551015635" class="w-full rounded-xl border-2 border-emerald-500/60 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-mono font-semibold focus:outline-none focus:border-emerald-500">
+                                            <label for="testWaReceiver" class="cfg-label">Receiver Phone Number</label>
+                                            <input id="testWaReceiver" type="tel" placeholder="+201012345678 or 01551015635" class="cfg-input font-mono font-semibold !border-emerald-500/70">
                                         </div>
                                         <div>
-                                            <label for="testWaMessage" class="block text-[11.5px] font-bold text-slate-700 dark:text-slate-200 mb-1">Custom Test Message (Optional)</label>
-                                            <input id="testWaMessage" type="text" placeholder="SWM Test Alert!" class="w-full rounded-xl border-2 border-slate-300 dark:border-slate-500 bg-white dark:bg-slate-900 text-slate-900 dark:text-white placeholder:text-slate-400 px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-500">
+                                            <label for="testWaMessage" class="cfg-label">Custom Test Message (Optional)</label>
+                                            <input id="testWaMessage" type="text" placeholder="SWM Test Alert!" class="cfg-input">
                                         </div>
                                     </div>
                                     <div class="flex flex-wrap items-center gap-2">
@@ -3970,32 +4039,6 @@
         function syncLoginTenantEmail() {
             const tenant = document.getElementById('loginTenantSelect')?.value || 'tmg';
             updateLoginBrandIdentity(tenant);
-            const role = document.getElementById('loginRoleSelect')?.value || 'Admin';
-            const emailInp = document.getElementById('loginEmail');
-            const passInp = document.getElementById('loginPassword');
-            if (!emailInp) return;
-            if (tenant === 'palm_hills') {
-                emailInp.value = role === 'Driver' ? 'driver201@palmhills.demo' : 'admin@palmhills.demo';
-                if (passInp) passInp.value = role === 'Driver' ? 'PalmDriver#2026' : 'PalmAdmin#2026';
-            } else if (tenant === 'kafd') {
-                emailInp.value = 'admin@kafd.demo';
-                if (passInp) passInp.value = 'KafdAdmin#2026';
-            } else if (tenant === 'swm_client') {
-                emailInp.value = 'client@swm-ops.com';
-                if (passInp) passInp.value = 'SwmClient#2026';
-            } else {
-                const roleEmails = {
-                    'Super Admin': ['admin@tmg-madinaty.com', 'TmgAdmin#2026'],
-                    Admin: ['ops.admin@tmg-madinaty.com', 'TmgOpsAdmin#2026'],
-                    'Client Admin': ['client@swm-ops.com', 'SwmClient#2026'],
-                    Supervisor: ['ops@tmg-madinaty.com', 'TmgOps#2026'],
-                    Driver: ['driver101@tmg-madinaty.com', 'TmgDriver#2026'],
-                    Auditor: ['audit@tmg-madinaty.com', 'TmgAudit#2026']
-                };
-                const pair = roleEmails[role] || roleEmails['Super Admin'];
-                emailInp.value = pair[0];
-                if (passInp) passInp.value = pair[1];
-            }
         }
 
         async function refreshTenantSelectors(tenantsList, canSwitch = true) {
@@ -4109,8 +4152,6 @@
             if (tenantEl && p.tenant) tenantEl.value = p.tenant;
             else if (tenantEl && roleVal === 'Super Admin') tenantEl.value = 'tmg';
             updateLoginBrandIdentity(tenantEl?.value || p.tenant || 'tmg');
-            if (emailEl) emailEl.value = p.email;
-            if (passEl) passEl.value = p.pass;
             if (hintEl) hintEl.innerHTML = p.hint;
         }
 
@@ -4728,21 +4769,15 @@
             if (!overviewFleetLayer || !map) return;
             overviewFleetLayer.clearLayers();
             if (!showOverviewFleet) return;
-            const list = Object.values(driverStatesMap || {});
+            // Overview only shows actively moving drivers (no fixed/static route polyline on Overview)
+            const list = Object.values(driverStatesMap || {}).filter(ds => ds.activeShift);
             list.forEach(ds => {
-                if (ds.assignedRoute?.coords?.length >= 2) {
-                    L.polyline(ds.assignedRoute.coords, { color: '#8B5CF6', weight: 6, opacity: 0.25 }).addTo(overviewFleetLayer);
-                    L.polyline(ds.assignedRoute.coords, { color: '#06B6D4', weight: 2.5, dashArray: '6,6', opacity: 0.75 }).addTo(overviewFleetLayer);
-                }
-                if (Array.isArray(ds.actualTrail) && ds.actualTrail.length >= 2) {
-                    drawDriverTrailSegments(overviewFleetLayer, ds.actualTrail);
-                }
                 if (typeof ds.lat === 'number' && typeof ds.lng === 'number') {
                     const isOff = ds.activeShift && ds.onRoute === false;
-                    const badgeBg = isOff ? '#E11D48' : ds.activeShift ? '#10B981' : '#334155';
+                    const badgeBg = isOff ? '#E11D48' : '#10B981';
                     const statusTxt = isOff
                         ? `OFF-ROUTE +${ds.distanceFromRouteM || 0}m`
-                        : ds.activeShift ? `ON ROUTE • ${ds.speedKmh || 0} km/h` : 'Standby';
+                        : `ON ROUTE • ${ds.speedKmh || 0} km/h`;
                     const m = L.marker([ds.lat, ds.lng], {
                         zIndexOffset: 750,
                         icon: L.divIcon({
@@ -5499,6 +5534,13 @@
                 const sig = signalQualityLabel(b.rssi);
                 const pos = isBinTilted(b) ? '<span class="text-[#A78BFA] font-bold">Tilted</span>' : 'Upright';
                 const hb = formatHeartbeatStatus(b);
+                const canEditBins = hasUiPermission('devices:write');
+                const actionsHtml = canEditBins
+                    ? `<div class="flex items-center gap-1.5">
+                        <button type="button" onclick="openEditDeviceModal('${escapeHtml(String(b.id))}')" class="px-2 py-1 rounded-lg soft-well text-[10.5px] font-bold text-[#06B6D4] hover:opacity-85" title="Edit Bin / Location"><i class="fa-solid fa-pen-to-square"></i></button>
+                        <button type="button" onclick="deleteBinDevice('${escapeHtml(String(b.id))}', '${escapeHtml(b.code)}')" class="px-2 py-1 rounded-lg bg-rose-500/12 text-rose-500 text-[10.5px] font-bold hover:opacity-85" title="Delete Bin"><i class="fa-solid fa-trash"></i></button>
+                       </div>`
+                    : '<span class="text-dim text-[10px]">Read-Only</span>';
                 return `<tr>
                     <td class="font-bold text-main">${b.name}</td>
                     <td class="text-sub">${b.category}</td>
@@ -5508,8 +5550,9 @@
                     <td class="font-semibold ${sig.cls}">${sig.label}</td>
                     <td>${batteryText(b)}</td>
                     <td class="whitespace-nowrap">${hb.html}</td>
+                    <td class="whitespace-nowrap">${actionsHtml}</td>
                 </tr>`;
-            }).join('') || '<tr><td colspan="8" class="text-center text-dim py-6">No smart bins match this filter.</td></tr>';
+            }).join('') || '<tr><td colspan="9" class="text-center text-dim py-6">No smart bins match this filter.</td></tr>';
         }
 
         function renderHealthTable() {
@@ -5897,6 +5940,27 @@
             const cfg = getZoneCfg();
             const scoped = getScopedBins();
             const dState = (driverStatesMap && activeDriver && driverStatesMap[activeDriver.id]) || {};
+            const hasLiveOrAssignedRoute = Boolean(
+                dState.activeShift ||
+                simTimer ||
+                gpsWatchId !== null ||
+                (dState.assignedRoute?.coords?.length >= 2)
+            );
+
+            driverOverlay.clearLayers();
+            if (!hasLiveOrAssignedRoute) {
+                const pos = (Number.isFinite(dState.lat) && Number.isFinite(dState.lng)) ? [dState.lat, dState.lng] : [cfg.depot[0], cfg.depot[1]];
+                simTruckMarker = L.marker(pos, {
+                    zIndexOffset: 900,
+                    icon: L.divIcon({
+                        className: 'custom-truck-icon',
+                        iconSize: [42, 42],
+                        iconAnchor: [21, 21],
+                        html: '<div class="sim-truck-badge" style="background:#334155"><svg viewBox="0 0 24 24" class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 3h15v13H1zM16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></div>'
+                    })
+                }).bindTooltip(`${activeDriver?.name || 'Driver'} • Standby (Start Route / Sim Drive to move)`).addTo(driverOverlay);
+                return;
+            }
 
             if ((!activeRouteCoords || activeRouteCoords.length < 2) && dState.assignedRoute?.coords?.length >= 2) {
                 activeRouteCoords = dState.assignedRoute.coords;
@@ -5914,7 +5978,6 @@
             denseSimCoords = buildInterpolatedPath(activeRouteCoords, 90);
             simIndex = Math.min(simIndex, Math.max(0, denseSimCoords.length - 1));
 
-            driverOverlay.clearLayers();
             // Corridor tolerance zone + dashed assigned street corridor
             L.polyline(activeRouteCoords, { color: '#06B6D4', weight: 18, opacity: 0.14 }).addTo(driverOverlay);
             L.polyline(activeRouteCoords, { color: '#8B5CF6', weight: 4.5, opacity: 0.55, dashArray: '7,7' }).addTo(driverOverlay);
@@ -8044,12 +8107,18 @@
         }
         let addDevMap = null;
         let addDevMarker = null;
+        let editingDeviceId = null;
 
-        function openAddDeviceModal() {
+        function openAddDeviceModal(editBin = null) {
+            editingDeviceId = editBin ? String(editBin.id) : null;
             const modal = document.getElementById('addDeviceModal');
             if (!modal) return;
             const errEl = document.getElementById('addDeviceError');
             if (errEl) errEl.classList.add('hidden');
+            const titleEl = document.getElementById('addDevModalTitle');
+            const submitBtn = document.getElementById('addDeviceSubmitBtn');
+            if (titleEl) titleEl.innerText = editBin ? `Edit Device / Bin (${editBin.code})` : 'Add New Device / Sensor';
+            if (submitBtn) submitBtn.innerHTML = editBin ? '<i class="fa-solid fa-floppy-disk"></i><span>Save Bin Changes</span>' : '<i class="fa-solid fa-plus"></i><span>Save &amp; Add Device</span>';
             const cats = (binCategories && binCategories.length) ? binCategories : [
                 { id: 'curb_660', name: 'Smart Curb Bin 660L', heightCm: 120, offlineMinutes: 30 },
                 { id: 'compactor_1100', name: 'Underground Compactor 1100L', heightCm: 140, offlineMinutes: 30 },
@@ -8062,13 +8131,21 @@
             }
             const nextNum = (bins?.length || 0) + 1;
             const prefix = currentTenant === 'tmg' ? 'B-LIVE' : currentTenant.toUpperCase().slice(0, 3);
-            document.getElementById('addDevCode').value = `${prefix}-${String(nextNum).padStart(2, '0')}`;
-            document.getElementById('addDevImei').value = '';
-            document.getElementById('addDevName').value = '';
-            document.getElementById('addDevStreet').value = TENANTS[currentTenant]?.sub || '';
-            onAddDeviceCategoryChange();
+            document.getElementById('addDevCode').value = editBin ? (editBin.code || '') : `${prefix}-${String(nextNum).padStart(2, '0')}`;
+            document.getElementById('addDevImei').value = editBin ? (editBin.imei || editBin.serial || '') : '';
+            document.getElementById('addDevName').value = editBin ? (editBin.name || '') : '';
+            document.getElementById('addDevStreet').value = editBin ? (editBin.street || '') : (TENANTS[currentTenant]?.sub || '');
+            if (editBin && catSel && editBin.categoryId) catSel.value = editBin.categoryId;
+            if (editBin) {
+                document.getElementById('addDevDepthCm').value = editBin.heightCm || 120;
+                document.getElementById('addDevOfflineMin').value = String(editBin.offlineMinutes || 1440);
+            } else {
+                onAddDeviceCategoryChange();
+            }
 
-            const center = TENANTS[currentTenant]?.center || [30.0955, 31.6480];
+            const center = (editBin && Number.isFinite(editBin.lat) && Number.isFinite(editBin.lng))
+                ? [editBin.lat, editBin.lng]
+                : (TENANTS[currentTenant]?.center || [30.0955, 31.6480]);
             document.getElementById('addDevLat').value = Number(center[0]).toFixed(6);
             document.getElementById('addDevLng').value = Number(center[1]).toFixed(6);
 
@@ -8141,6 +8218,25 @@
             );
         }
 
+        function openEditDeviceModal(id) {
+            const b = bins.find(x => String(x.id) === String(id));
+            if (!b) return showToast('Bin not found', 'error');
+            openAddDeviceModal(b);
+        }
+
+        async function deleteBinDevice(id, code) {
+            if (!confirm(`Delete bin "${code || id}" from this workspace?`)) return;
+            try {
+                const res = await apiFetch(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to delete bin', 'error');
+                showToast(`Deleted bin ${code || id}`, 'info');
+                await loadTenantWorkspace(currentTenant);
+            } catch (e) {
+                showToast('Network error deleting bin', 'error');
+            }
+        }
+
         async function submitAddDeviceForm(e) {
             e.preventDefault();
             const errEl = document.getElementById('addDeviceError');
@@ -8160,27 +8256,30 @@
             };
             if (btn) btn.disabled = true;
             try {
-                const res = await apiFetch('/api/devices/add', {
-                    method: 'POST',
+                const isEdit = Boolean(editingDeviceId);
+                const url = isEdit ? `/api/devices/${encodeURIComponent(editingDeviceId)}` : '/api/devices/add';
+                const res = await apiFetch(url, {
+                    method: isEdit ? 'PATCH' : 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });
                 const d = await res.json();
                 if (!res.ok) {
-                    if (errEl) { errEl.innerText = d.error || 'Failed to add device'; errEl.classList.remove('hidden'); }
+                    if (errEl) { errEl.innerText = d.error || 'Failed to save device'; errEl.classList.remove('hidden'); }
                     return;
                 }
                 closeAddDeviceModal();
-                showToast(currentLang === 'ar' ? `تمت إضافة الجهاز ${d.bin.code} بنجاح!` : `Device ${d.bin.code} added successfully!`, 'success');
+                showToast(isEdit ? `Updated bin ${d.bin.code}!` : `Device ${d.bin.code} added successfully!`, 'success');
                 await loadTenantWorkspace(currentTenant);
-                const addedBin = bins.find(b => String(b.imei) === String(d.bin.imei)) || d.bin;
-                if (addedBin && map) {
-                    map.setView([addedBin.lat, addedBin.lng], 16, { animate: true });
-                    inspectBin(addedBin);
+                const targetBin = bins.find(b => String(b.id) === String(d.bin.id)) || d.bin;
+                if (targetBin && map) {
+                    map.setView([targetBin.lat, targetBin.lng], 16, { animate: true });
+                    inspectBin(targetBin);
                 }
             } catch (err) {
-                if (errEl) { errEl.innerText = 'Network error while adding device'; errEl.classList.remove('hidden'); }
+                if (errEl) { errEl.innerText = 'Network error while saving device'; errEl.classList.remove('hidden'); }
             } finally {
+                editingDeviceId = null;
                 if (btn) btn.disabled = false;
             }
         }

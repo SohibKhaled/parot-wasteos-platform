@@ -2919,7 +2919,25 @@ function sendSmtpEmail(smtpCfg, { to, subject, text, html }) {
         const pass = smtpCfg?.passEnc ? decryptSecret(smtpCfg.passEnc) : (process.env.SMTP_PASS || '');
         const from = cleanStr(smtpCfg?.from || process.env.SMTP_FROM || user || 'alerts@swm-platform.com', 120);
         const toAddr = cleanStr(to || '', 120);
-        if (!host || !toAddr) return reject(new Error('SMTP host and recipient email are required'));
+        if (!toAddr) return reject(new Error('Recipient email is required'));
+        if (!host) {
+            const resendKey = process.env.RESEND_API_KEY || '';
+            if (resendKey) {
+                const resendFrom = cleanStr(smtpCfg?.from || process.env.SMTP_FROM || 'SWM Alerts <onboarding@resend.dev>', 120);
+                fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${resendKey}` },
+                    body: JSON.stringify({ from: resendFrom, to: [toAddr], subject, text, html }),
+                    signal: AbortSignal.timeout(12000)
+                }).then(async (r) => {
+                    const data = await r.json().catch(() => ({}));
+                    if (!r.ok) return reject(new Error(data.message || `Resend HTTP ${r.status}`));
+                    resolve({ host: 'api.resend.com', port: 443, messageId: data.id || 'resend_ok' });
+                }).catch(reject);
+                return;
+            }
+            return reject(new Error('SMTP Host is empty. Click "Gmail (587)" preset and enter your Gmail + 16-char App Password (or set SMTP_HOST / RESEND_API_KEY).'));
+        }
 
         let sock = null;
         let settled = false;
@@ -4267,8 +4285,56 @@ const server = http.createServer(async (req, res) => {
         const removed = ts.bins.splice(idx, 1)[0];
         if (removed?.imei) imeiToTenant.delete(removed.imei);
         saveTenantsAndStates();
+        wsBroadcast(tenantId, 'device_onboarding', { action: 'deleted', binId: removed.id, overviewReport: buildOverviewReport(tenantId) });
         logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_DELETED', target: removed.imei || removed.code, status: 'ALLOWED', ip, details: `Removed ${removed.name}` });
         return sendJson(res, 200, { ok: true, removed }, req);
+    }
+
+    const patchDevMatch = req.method === 'PATCH' ? pathname.match(/^\/api\/devices\/([^/]+)$/) : null;
+    if (patchDevMatch) {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        const targetId = decodeURIComponent(patchDevMatch[1]);
+        const bin = ts.bins.find(b => String(b.id) === targetId || String(b.imei) === targetId || String(b.code) === targetId);
+        if (!bin) return sendJson(res, 404, { error: 'Device not found' }, req);
+        try {
+            const body = await readJsonBody(req);
+            const oldImei = bin.imei;
+            if (body.code !== undefined) bin.code = cleanStr(body.code, 32) || bin.code;
+            if (body.name !== undefined) bin.name = cleanStr(body.name, 80) || bin.name;
+            if (body.street !== undefined) bin.street = cleanStr(body.street, 80) || bin.street;
+            if (body.categoryId !== undefined) {
+                const cat = BIN_CATEGORY_CATALOG.find(c => c.id === body.categoryId);
+                if (cat) {
+                    bin.categoryId = cat.id;
+                    bin.category = cat.name;
+                    if (body.heightCm === undefined) bin.heightCm = cat.defaultHeightCm;
+                    if (body.offlineMinutes === undefined) bin.offlineMinutes = cat.defaultOfflineMin;
+                }
+            }
+            if (Number.isFinite(Number(body.heightCm))) bin.heightCm = Math.max(30, Math.min(400, Number(body.heightCm)));
+            if (Number.isFinite(Number(body.offlineMinutes))) bin.offlineMinutes = Math.max(1, Math.min(10080, Number(body.offlineMinutes)));
+            if (Number.isFinite(Number(body.lat)) && Math.abs(Number(body.lat)) <= 90) bin.lat = Number(body.lat);
+            if (Number.isFinite(Number(body.lng)) && Math.abs(Number(body.lng)) <= 180) bin.lng = Number(body.lng);
+            if (body.imei !== undefined) {
+                const nextImei = cleanStr(body.imei, 32).replace(/[^0-9A-Za-z_-]/g, '');
+                if (nextImei && nextImei !== oldImei) {
+                    if (oldImei) imeiToTenant.delete(oldImei);
+                    bin.imei = nextImei;
+                    bin.serial = nextImei;
+                    imeiToTenant.set(nextImei, tenantId);
+                }
+            }
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'device_onboarding', { action: 'updated', bin, overviewReport: buildOverviewReport(tenantId) });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_UPDATED', target: bin.imei || bin.code, status: 'ALLOWED', ip, details: `Updated ${bin.name} (${bin.lat}, ${bin.lng})` });
+            return sendJson(res, 200, { ok: true, bin }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
     }
 
     if (req.method === 'POST' && pathname === '/api/devices/pending/approve') {
