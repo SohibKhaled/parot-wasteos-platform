@@ -1196,7 +1196,7 @@
                             <label for="addDevImei" class="text-sub font-semibold">IMEI / Serial Number *</label>
                             <button type="button" onclick="generateRandomImeiForNewDevice()" class="text-[10.5px] font-bold text-[#06B6D4] hover:underline">Generate IMEI</button>
                         </div>
-                        <input id="addDevImei" type="text" required minlength="4" placeholder="e.g. 864317087587100" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                        <input id="addDevImei" type="text" placeholder="e.g. 864317087587100" class="apple-input w-full px-3 py-2 text-xs font-mono">
                     </div>
                     <div>
                         <label for="addDevCode" class="block text-sub font-semibold mb-1">Bin Code *</label>
@@ -1250,6 +1250,44 @@
                 <div class="flex items-center justify-end gap-2 pt-2 border-t border-hair">
                     <button type="button" onclick="closeAddDeviceModal()" class="px-4 py-2 pill-btn-soft text-xs font-semibold">Cancel</button>
                     <button type="submit" id="addDeviceSubmitBtn" class="px-5 py-2 pill-btn-primary text-xs font-bold flex items-center gap-1.5"><i class="fa-solid fa-plus"></i><span>Save &amp; Add Device</span></button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ADD / EDIT DRIVER & VEHICLE MODAL -->
+    <div id="driverManageModal" class="hidden fixed inset-0 z-[10010] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="apple-card w-full max-w-md p-6 space-y-4 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-hair pb-3">
+                <div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] text-[10.5px] font-bold">Fleet &amp; Driver Management</span>
+                    <h3 class="font-display text-lg font-bold text-main mt-1" id="drvModalTitle">Add Driver &amp; Vehicle</h3>
+                </div>
+                <button type="button" onclick="closeDriverManageModal()" aria-label="Close Driver Modal" class="w-8 h-8 pill-btn-soft flex items-center justify-center text-xs"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <form id="driverManageForm" onsubmit="submitDriverManageForm(event)" class="space-y-3 text-xs">
+                <div>
+                    <label for="drvFormName" class="block text-sub font-semibold mb-1">Driver Name *</label>
+                    <input id="drvFormName" type="text" required placeholder="e.g. Mahmoud Samir" class="apple-input w-full px-3 py-2 text-xs">
+                </div>
+                <div>
+                    <label for="drvFormTruck" class="block text-sub font-semibold mb-1">Vehicle / Truck *</label>
+                    <input id="drvFormTruck" type="text" required placeholder="e.g. Truck #105 (Mercedes Actros)" class="apple-input w-full px-3 py-2 text-xs">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                        <label for="drvFormDepot" class="block text-sub font-semibold mb-1">Home Depot / Garage</label>
+                        <input id="drvFormDepot" type="text" placeholder="Main Depot" class="apple-input w-full px-3 py-2 text-xs">
+                    </div>
+                    <div>
+                        <label for="drvFormPhone" class="block text-sub font-semibold mb-1">Driver Phone</label>
+                        <input id="drvFormPhone" type="tel" placeholder="+2010..." class="apple-input w-full px-3 py-2 text-xs font-mono">
+                    </div>
+                </div>
+                <div id="drvFormError" class="hidden text-xs font-semibold text-rose-500"></div>
+                <div class="flex items-center justify-end gap-2 pt-2 border-t border-hair">
+                    <button type="button" onclick="closeDriverManageModal()" class="px-4 py-2 pill-btn-soft text-xs font-semibold">Cancel</button>
+                    <button type="submit" id="drvFormSubmitBtn" class="px-5 py-2 pill-btn-primary text-xs font-bold">Save Driver &amp; Vehicle</button>
                 </div>
             </form>
         </div>
@@ -2187,6 +2225,7 @@
                     <div class="apple-card p-5 flex flex-wrap items-center justify-between gap-3">
                         <div class="flex items-center gap-3 flex-wrap">
                             <select id="driverSelectorTop" aria-label="Choose driver" onchange="syncSelectedDriver(this.value)" class="apple-input px-3.5 py-2 text-xs font-bold"></select>
+                            <button type="button" id="addDriverVehicleBtn" onclick="openAddDriverModal()" class="px-3.5 py-2 pill-btn-soft text-xs font-bold text-[#06B6D4] flex items-center gap-1.5"><i class="fa-solid fa-plus"></i><span>Add Driver / Vehicle</span></button>
                             <button type="button" id="livePhoneGpsBtn" onclick="toggleRealPhoneGps()" class="px-5 py-2.5 pill-btn-primary text-xs font-bold flex items-center gap-2 shadow-lg">
                                 <i class="fa-solid fa-location-crosshairs"></i><span id="livePhoneGpsLbl" data-i18n="drv_share_gps">Share My Live GPS</span>
                             </button>
@@ -3891,14 +3930,24 @@
                     ? (isAr ? `خارج المسار (${devM}م)` : `Off-Route (${devM}m)`)
                     : isLive ? (isAr ? `على المسار (${devM}م)` : `On Route (${devM}m)`)
                     : (isAr ? 'جاهز للوردية' : 'Standby');
+                const canManageFleet = hasUiPermission('routes:write') && activeUser?.role !== 'Driver';
+                const fleetBtns = canManageFleet
+                    ? `<span class="flex items-center gap-1 ms-1">
+                        <span role="button" tabindex="0" onclick="openEditDriverModal('${escapeHtml(d.id)}', event)" class="px-1.5 py-0.5 rounded bg-[#06B6D4]/15 text-[#06B6D4] hover:opacity-80 cursor-pointer" title="Edit Driver / Vehicle"><i class="fa-solid fa-pen text-[10px]"></i></span>
+                        <span role="button" tabindex="0" onclick="deleteDriverVehicle('${escapeHtml(d.id)}', '${escapeHtml(d.name)}', event)" class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 hover:opacity-80 cursor-pointer" title="Delete Driver / Vehicle"><i class="fa-solid fa-trash text-[10px]"></i></span>
+                       </span>`
+                    : '';
                 return `<button type="button" data-driver-card="${escapeHtml(d.id)}" onclick="syncSelectedDriver('${escapeHtml(d.id)}')" class="driver-select-card apple-card apple-card-hover p-4 text-start transition border-2 ${isActive ? 'border-[#8B5CF6]/60' : 'border-transparent'}">
                     <div class="flex items-center justify-between gap-2">
                         <div class="font-display font-bold text-sm text-main truncate">${escapeHtml(d.name)}</div>
                         <span class="px-2 py-0.5 rounded-full text-[10.5px] font-bold shrink-0 ${badgeCls}">${badgeTxt}</span>
                     </div>
                     <div class="text-[11px] text-sub mt-1 flex items-center justify-between gap-2">
-                        <span>${escapeHtml(d.truck)}</span>
-                        <span class="font-bold ${score < 85 ? 'text-rose-500' : 'text-emerald-500'}">${score}% &bull; / ${tol}m</span>
+                        <span class="truncate">${escapeHtml(d.truck)}</span>
+                        <span class="flex items-center gap-1 shrink-0">
+                            <span class="font-bold ${score < 85 ? 'text-rose-500' : 'text-emerald-500'}">${score}% &bull; / ${tol}m</span>
+                            ${fleetBtns}
+                        </span>
                     </div>
                 </button>`;
             }).join('');
@@ -8132,13 +8181,28 @@
             const nextNum = (bins?.length || 0) + 1;
             const prefix = currentTenant === 'tmg' ? 'B-LIVE' : currentTenant.toUpperCase().slice(0, 3);
             document.getElementById('addDevCode').value = editBin ? (editBin.code || '') : `${prefix}-${String(nextNum).padStart(2, '0')}`;
-            document.getElementById('addDevImei').value = editBin ? (editBin.imei || editBin.serial || '') : '';
+            document.getElementById('addDevImei').value = editBin ? (editBin.imei || editBin.serial || editBin.code || '') : '';
             document.getElementById('addDevName').value = editBin ? (editBin.name || '') : '';
             document.getElementById('addDevStreet').value = editBin ? (editBin.street || '') : (TENANTS[currentTenant]?.sub || '');
-            if (editBin && catSel && editBin.categoryId) catSel.value = editBin.categoryId;
+            if (editBin && catSel) {
+                const matched = editBin.categoryId
+                    ? cats.find(c => c.id === editBin.categoryId)
+                    : cats.find(c => c.name === editBin.category);
+                if (matched) catSel.value = matched.id;
+            }
             if (editBin) {
                 document.getElementById('addDevDepthCm').value = editBin.heightCm || 120;
-                document.getElementById('addDevOfflineMin').value = String(editBin.offlineMinutes || 1440);
+                const offSel = document.getElementById('addDevOfflineMin');
+                const offVal = String(editBin.offlineMinutes || 1440);
+                if (offSel) {
+                    if (![...offSel.options].some(o => o.value === offVal)) {
+                        const opt = document.createElement('option');
+                        opt.value = offVal;
+                        opt.text = `${offVal} Minutes`;
+                        offSel.appendChild(opt);
+                    }
+                    offSel.value = offVal;
+                }
             } else {
                 onAddDeviceCategoryChange();
             }
@@ -8227,7 +8291,11 @@
         async function deleteBinDevice(id, code) {
             if (!confirm(`Delete bin "${code || id}" from this workspace?`)) return;
             try {
-                const res = await apiFetch(`/api/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                const res = await apiFetch('/api/devices/delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id })
+                });
                 const d = await res.json();
                 if (!res.ok) return showToast(d.error || 'Failed to delete bin', 'error');
                 showToast(`Deleted bin ${code || id}`, 'info');
@@ -8237,12 +8305,110 @@
             }
         }
 
+        let editingDriverId = null;
+
+        function openAddDriverModal() {
+            editingDriverId = null;
+            const m = document.getElementById('driverManageModal');
+            if (!m) return;
+            document.getElementById('drvModalTitle').innerText = 'Add Driver & Vehicle';
+            document.getElementById('drvFormSubmitBtn').innerText = 'Add Driver & Vehicle';
+            document.getElementById('drvFormName').value = '';
+            document.getElementById('drvFormTruck').value = '';
+            document.getElementById('drvFormDepot').value = getZoneCfg()?.depot?.[2] || 'Main Depot';
+            document.getElementById('drvFormPhone').value = '';
+            document.getElementById('drvFormError')?.classList.add('hidden');
+            m.classList.remove('hidden');
+        }
+
+        function openEditDriverModal(id, ev) {
+            if (ev) ev.stopPropagation();
+            const drv = DRIVERS.find(d => String(d.id) === String(id));
+            if (!drv) return showToast('Driver not found', 'error');
+            editingDriverId = String(drv.id);
+            const m = document.getElementById('driverManageModal');
+            if (!m) return;
+            document.getElementById('drvModalTitle').innerText = `Edit Driver / Vehicle`;
+            document.getElementById('drvFormSubmitBtn').innerText = 'Save Changes';
+            document.getElementById('drvFormName').value = drv.name || '';
+            document.getElementById('drvFormTruck').value = drv.truck || '';
+            document.getElementById('drvFormDepot').value = drv.homeDepot || '';
+            document.getElementById('drvFormPhone').value = drv.phone || '';
+            document.getElementById('drvFormError')?.classList.add('hidden');
+            m.classList.remove('hidden');
+        }
+
+        function closeDriverManageModal() {
+            document.getElementById('driverManageModal')?.classList.add('hidden');
+            editingDriverId = null;
+        }
+
+        async function submitDriverManageForm(e) {
+            e.preventDefault();
+            const errEl = document.getElementById('drvFormError');
+            if (errEl) errEl.classList.add('hidden');
+            const payload = {
+                id: editingDriverId || undefined,
+                name: document.getElementById('drvFormName').value.trim(),
+                truck: document.getElementById('drvFormTruck').value.trim(),
+                homeDepot: document.getElementById('drvFormDepot').value.trim(),
+                phone: document.getElementById('drvFormPhone').value.trim()
+            };
+            try {
+                const url = editingDriverId ? '/api/drivers/update' : '/api/drivers/add';
+                const res = await apiFetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await res.json();
+                if (!res.ok) {
+                    if (errEl) { errEl.innerText = d.error || 'Failed to save driver'; errEl.classList.remove('hidden'); }
+                    return;
+                }
+                if (Array.isArray(d.drivers)) DRIVERS = d.drivers;
+                if (d.driverStates) driverStatesMap = d.driverStates;
+                if (d.driver) activeDriver = d.driver;
+                closeDriverManageModal();
+                renderDriverCards();
+                renderDriverRoute();
+                showToast(payload.id ? `Updated ${payload.name} (${payload.truck})` : `Added ${payload.name} (${payload.truck})`, 'success');
+            } catch (err) {
+                if (errEl) { errEl.innerText = 'Network error saving driver'; errEl.classList.remove('hidden'); }
+            }
+        }
+
+        async function deleteDriverVehicle(id, name, ev) {
+            if (ev) ev.stopPropagation();
+            if (!confirm(`Delete driver & vehicle "${name || id}"?`)) return;
+            try {
+                const res = await apiFetch('/api/drivers/delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ id })
+                });
+                const d = await res.json();
+                if (!res.ok) return showToast(d.error || 'Failed to delete driver', 'error');
+                if (Array.isArray(d.drivers)) DRIVERS = d.drivers;
+                if (d.driverStates) driverStatesMap = d.driverStates;
+                if (activeDriver && String(activeDriver.id) === String(id)) {
+                    activeDriver = DRIVERS[0] || null;
+                }
+                renderDriverCards();
+                renderDriverRoute();
+                showToast(`Deleted ${name || id}`, 'info');
+            } catch (e) {
+                showToast('Network error deleting driver', 'error');
+            }
+        }
+
         async function submitAddDeviceForm(e) {
             e.preventDefault();
             const errEl = document.getElementById('addDeviceError');
             const btn = document.getElementById('addDeviceSubmitBtn');
             if (errEl) errEl.classList.add('hidden');
             const payload = {
+                id: editingDeviceId || undefined,
                 imei: document.getElementById('addDevImei').value.trim(),
                 code: document.getElementById('addDevCode').value.trim(),
                 name: document.getElementById('addDevName').value.trim(),
@@ -8257,9 +8423,9 @@
             if (btn) btn.disabled = true;
             try {
                 const isEdit = Boolean(editingDeviceId);
-                const url = isEdit ? `/api/devices/${encodeURIComponent(editingDeviceId)}` : '/api/devices/add';
+                const url = isEdit ? '/api/devices/update' : '/api/devices/add';
                 const res = await apiFetch(url, {
-                    method: isEdit ? 'PATCH' : 'POST',
+                    method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
                 });

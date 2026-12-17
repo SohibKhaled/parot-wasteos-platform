@@ -1530,7 +1530,7 @@ function setSecurityAndCorsHeaders(res, contentType, req) {
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Credentials', 'true');
     }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Session-Token, X-PAROT-Signature, X-Tenant-Id');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -4291,21 +4291,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     const patchDevMatch = req.method === 'PATCH' ? pathname.match(/^\/api\/devices\/([^/]+)$/) : null;
-    if (patchDevMatch) {
+    if (patchDevMatch || (req.method === 'POST' && pathname === '/api/devices/update')) {
         const actor = requirePermission(req, res, 'devices:write');
         if (!actor) return;
         const tenantId = resolveTenantContext(req, res, reqUrl, actor);
         if (!tenantId) return;
         const ts = ensureTenantState(tenantId);
-        const targetId = decodeURIComponent(patchDevMatch[1]);
-        const bin = ts.bins.find(b => String(b.id) === targetId || String(b.imei) === targetId || String(b.code) === targetId);
-        if (!bin) return sendJson(res, 404, { error: 'Device not found' }, req);
         try {
             const body = await readJsonBody(req);
+            const targetId = patchDevMatch ? decodeURIComponent(patchDevMatch[1]) : String(body.id || body.targetId || body.imei || body.code || '');
+            const bin = ts.bins.find(b => String(b.id) === targetId || (b.imei && String(b.imei) === targetId) || String(b.code) === targetId);
+            if (!bin) return sendJson(res, 404, { error: 'Device not found' }, req);
             const oldImei = bin.imei;
-            if (body.code !== undefined) bin.code = cleanStr(body.code, 32) || bin.code;
-            if (body.name !== undefined) bin.name = cleanStr(body.name, 80) || bin.name;
-            if (body.street !== undefined) bin.street = cleanStr(body.street, 80) || bin.street;
+            if (body.code !== undefined && cleanStr(body.code, 32)) bin.code = cleanStr(body.code, 32);
+            if (body.name !== undefined && cleanStr(body.name, 80)) bin.name = cleanStr(body.name, 80);
+            if (body.street !== undefined) bin.street = cleanStr(body.street, 80) || bin.street || '';
             if (body.categoryId !== undefined) {
                 const cat = BIN_CATEGORY_CATALOG.find(c => c.id === body.categoryId);
                 if (cat) {
@@ -4315,10 +4315,18 @@ const server = http.createServer(async (req, res) => {
                     if (body.offlineMinutes === undefined) bin.offlineMinutes = cat.defaultOfflineMin;
                 }
             }
-            if (Number.isFinite(Number(body.heightCm))) bin.heightCm = Math.max(30, Math.min(400, Number(body.heightCm)));
-            if (Number.isFinite(Number(body.offlineMinutes))) bin.offlineMinutes = Math.max(1, Math.min(10080, Number(body.offlineMinutes)));
-            if (Number.isFinite(Number(body.lat)) && Math.abs(Number(body.lat)) <= 90) bin.lat = Number(body.lat);
-            if (Number.isFinite(Number(body.lng)) && Math.abs(Number(body.lng)) <= 180) bin.lng = Number(body.lng);
+            if (body.heightCm !== undefined && body.heightCm !== '' && Number.isFinite(Number(body.heightCm))) {
+                bin.heightCm = Math.max(30, Math.min(400, Number(body.heightCm)));
+            }
+            if (body.offlineMinutes !== undefined && body.offlineMinutes !== '' && Number.isFinite(Number(body.offlineMinutes))) {
+                bin.offlineMinutes = Math.max(1, Math.min(10080, Number(body.offlineMinutes)));
+            }
+            if (body.lat !== undefined && body.lat !== '' && Number.isFinite(Number(body.lat)) && Math.abs(Number(body.lat)) <= 90) {
+                bin.lat = Number(body.lat);
+            }
+            if (body.lng !== undefined && body.lng !== '' && Number.isFinite(Number(body.lng)) && Math.abs(Number(body.lng)) <= 180) {
+                bin.lng = Number(body.lng);
+            }
             if (body.imei !== undefined) {
                 const nextImei = cleanStr(body.imei, 32).replace(/[^0-9A-Za-z_-]/g, '');
                 if (nextImei && nextImei !== oldImei) {
@@ -4332,6 +4340,121 @@ const server = http.createServer(async (req, res) => {
             wsBroadcast(tenantId, 'device_onboarding', { action: 'updated', bin, overviewReport: buildOverviewReport(tenantId) });
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_UPDATED', target: bin.imei || bin.code, status: 'ALLOWED', ip, details: `Updated ${bin.name} (${bin.lat}, ${bin.lng})` });
             return sendJson(res, 200, { ok: true, bin }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/devices/delete') {
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const targetId = String(body.id || body.imei || body.code || '');
+            const idx = ts.bins.findIndex(b => String(b.id) === targetId || (b.imei && String(b.imei) === targetId) || String(b.code) === targetId);
+            if (idx < 0) return sendJson(res, 404, { error: 'Device not found' }, req);
+            const removed = ts.bins.splice(idx, 1)[0];
+            if (removed?.imei) imeiToTenant.delete(removed.imei);
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'device_onboarding', { action: 'deleted', binId: removed.id, overviewReport: buildOverviewReport(tenantId) });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_DELETED', target: removed.imei || removed.code, status: 'ALLOWED', ip, details: `Removed ${removed.name}` });
+            return sendJson(res, 200, { ok: true, removed }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    // Drivers & Vehicles CRUD (Add / Edit / Delete per tenant)
+    if (req.method === 'POST' && pathname === '/api/drivers/add') {
+        const actor = requirePermission(req, res, 'routes:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const name = cleanStr(body.name || '', 80);
+            const truck = cleanStr(body.truck || '', 80);
+            if (!name || !truck) return sendJson(res, 400, { error: 'Driver name and Vehicle/Truck are required' }, req);
+            const id = cleanStr(body.id || `drv-${Date.now().toString(36)}`, 32).replace(/[^a-zA-Z0-9_-]/g, '');
+            const homeDepot = cleanStr(body.homeDepot || ts.anchors?.depot?.[2] || 'Main Depot', 80);
+            const phone = cleanStr(body.phone || '', 32);
+            const driver = { id, name, truck, homeDepot, phone };
+            if (!Array.isArray(ts.drivers)) ts.drivers = [];
+            ts.drivers.push(driver);
+            if (!ts.driverStates) ts.driverStates = {};
+            const depotLat = Number(ts.anchors?.depot?.[0]) || 30.0955;
+            const depotLng = Number(ts.anchors?.depot?.[1]) || 31.6480;
+            ts.driverStates[id] = {
+                driverId: id,
+                driverName: name,
+                truck,
+                activeShift: false,
+                mode: 'standby',
+                lat: depotLat,
+                lng: depotLng,
+                speedKmh: 0,
+                onRoute: true,
+                distanceFromRouteM: 0,
+                compliancePct: 100
+            };
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'drivers_updated', { action: 'added', driver, drivers: ts.drivers, driverStates: ts.driverStates });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DRIVER_ADDED', target: id, status: 'ALLOWED', ip, details: `${name} (${truck})` });
+            return sendJson(res, 201, { ok: true, driver, drivers: ts.drivers, driverStates: ts.driverStates }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/drivers/update') {
+        const actor = requirePermission(req, res, 'routes:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const id = String(body.id || '');
+            const drv = (ts.drivers || []).find(d => String(d.id) === id);
+            if (!drv) return sendJson(res, 404, { error: 'Driver / Vehicle not found' }, req);
+            if (body.name !== undefined && cleanStr(body.name, 80)) drv.name = cleanStr(body.name, 80);
+            if (body.truck !== undefined && cleanStr(body.truck, 80)) drv.truck = cleanStr(body.truck, 80);
+            if (body.homeDepot !== undefined) drv.homeDepot = cleanStr(body.homeDepot, 80) || drv.homeDepot;
+            if (body.phone !== undefined) drv.phone = cleanStr(body.phone, 32);
+            if (ts.driverStates && ts.driverStates[id]) {
+                ts.driverStates[id].driverName = drv.name;
+                ts.driverStates[id].truck = drv.truck;
+            }
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'drivers_updated', { action: 'updated', driver: drv, drivers: ts.drivers, driverStates: ts.driverStates });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DRIVER_UPDATED', target: id, status: 'ALLOWED', ip, details: `${drv.name} (${drv.truck})` });
+            return sendJson(res, 200, { ok: true, driver: drv, drivers: ts.drivers, driverStates: ts.driverStates }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/drivers/delete') {
+        const actor = requirePermission(req, res, 'routes:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const id = String(body.id || '');
+            const idx = (ts.drivers || []).findIndex(d => String(d.id) === id);
+            if (idx < 0) return sendJson(res, 404, { error: 'Driver / Vehicle not found' }, req);
+            const removed = ts.drivers.splice(idx, 1)[0];
+            if (ts.driverStates) delete ts.driverStates[id];
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'drivers_updated', { action: 'deleted', driverId: id, drivers: ts.drivers, driverStates: ts.driverStates });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DRIVER_DELETED', target: id, status: 'ALLOWED', ip, details: `Removed ${removed.name} (${removed.truck})` });
+            return sendJson(res, 200, { ok: true, removed, drivers: ts.drivers, driverStates: ts.driverStates }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
         }
