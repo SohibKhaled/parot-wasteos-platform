@@ -1217,7 +1217,7 @@
                     <div class="grid grid-cols-2 gap-2">
                         <div>
                             <label for="addDevDepthCm" class="block text-sub font-semibold mb-1">Depth (cm)</label>
-                            <input id="addDevDepthCm" type="number" min="30" max="400" value="120" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                            <input id="addDevDepthCm" type="number" min="1" max="2000" value="120" class="apple-input w-full px-3 py-2 text-xs font-mono">
                         </div>
                         <div>
                             <label for="addDevOfflineMin" class="block text-sub font-semibold mb-1">Heartbeat Window</label>
@@ -1229,6 +1229,26 @@
                                 <option value="30">30 Minutes</option>
                             </select>
                         </div>
+                    </div>
+                </div>
+
+                <!-- Optional Live Telemetry Overrides (Fill, Temp, Battery, Tilt) -->
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div>
+                        <label for="addDevFill" class="block text-sub font-semibold mb-1">Fill (%)</label>
+                        <input id="addDevFill" type="number" min="0" max="100" placeholder="0" class="apple-input w-full px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                    <div>
+                        <label for="addDevTemp" class="block text-sub font-semibold mb-1">Temp (&deg;C)</label>
+                        <input id="addDevTemp" type="number" min="-40" max="200" placeholder="24" class="apple-input w-full px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                    <div>
+                        <label for="addDevBattery" class="block text-sub font-semibold mb-1">Battery (%)</label>
+                        <input id="addDevBattery" type="number" min="0" max="100" placeholder="100" class="apple-input w-full px-2.5 py-1.5 text-xs font-mono">
+                    </div>
+                    <div>
+                        <label for="addDevAngle" class="block text-sub font-semibold mb-1">Tilt (&deg;)</label>
+                        <input id="addDevAngle" type="number" min="0" max="180" placeholder="0" class="apple-input w-full px-2.5 py-1.5 text-xs font-mono">
                     </div>
                 </div>
 
@@ -8193,7 +8213,7 @@
             if (editBin) {
                 document.getElementById('addDevDepthCm').value = editBin.heightCm || 120;
                 const offSel = document.getElementById('addDevOfflineMin');
-                const offVal = String(editBin.offlineMinutes || 1440);
+                const offVal = String(editBin.heartbeatIntervalMinutes || editBin.offlineMinutes || 1440);
                 if (offSel) {
                     if (![...offSel.options].some(o => o.value === offVal)) {
                         const opt = document.createElement('option');
@@ -8203,8 +8223,16 @@
                     }
                     offSel.value = offVal;
                 }
+                if (document.getElementById('addDevFill')) document.getElementById('addDevFill').value = editBin.fill ?? 0;
+                if (document.getElementById('addDevTemp')) document.getElementById('addDevTemp').value = editBin.temp ?? 24;
+                if (document.getElementById('addDevBattery')) document.getElementById('addDevBattery').value = editBin.battery ?? 100;
+                if (document.getElementById('addDevAngle')) document.getElementById('addDevAngle').value = editBin.angle ?? 0;
             } else {
                 onAddDeviceCategoryChange();
+                if (document.getElementById('addDevFill')) document.getElementById('addDevFill').value = '';
+                if (document.getElementById('addDevTemp')) document.getElementById('addDevTemp').value = '';
+                if (document.getElementById('addDevBattery')) document.getElementById('addDevBattery').value = '';
+                if (document.getElementById('addDevAngle')) document.getElementById('addDevAngle').value = '';
             }
 
             const center = (editBin && Number.isFinite(editBin.lat) && Number.isFinite(editBin.lng))
@@ -8245,6 +8273,7 @@
         }
 
         function closeAddDeviceModal() {
+            editingDeviceId = null;
             document.getElementById('addDeviceModal')?.classList.add('hidden');
         }
 
@@ -8420,6 +8449,14 @@
                 lng: Number(document.getElementById('addDevLng').value),
                 isLive: true
             };
+            const fillV = document.getElementById('addDevFill')?.value;
+            const tempV = document.getElementById('addDevTemp')?.value;
+            const battV = document.getElementById('addDevBattery')?.value;
+            const angV = document.getElementById('addDevAngle')?.value;
+            if (fillV !== '' && fillV !== undefined) payload.fill = Number(fillV);
+            if (tempV !== '' && tempV !== undefined) payload.temp = Number(tempV);
+            if (battV !== '' && battV !== undefined) payload.battery = Number(battV);
+            if (angV !== '' && angV !== undefined) payload.angle = Number(angV);
             if (btn) btn.disabled = true;
             try {
                 const isEdit = Boolean(editingDeviceId);
@@ -8445,7 +8482,6 @@
             } catch (err) {
                 if (errEl) { errEl.innerText = 'Network error while saving device'; errEl.classList.remove('hidden'); }
             } finally {
-                editingDeviceId = null;
                 if (btn) btn.disabled = false;
             }
         }

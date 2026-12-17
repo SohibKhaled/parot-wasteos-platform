@@ -4226,8 +4226,8 @@ const server = http.createServer(async (req, res) => {
             const code = cleanStr(body.code || `BIN-${String(nextNum).padStart(2, '0')}`, 24);
             const street = cleanStr(body.street || tMeta.sub || 'Main Sector', 60);
             const name = cleanStr(body.name || `${code} • ${street}`, 80);
-            const heightCm = Math.max(30, Math.min(400, Number(body.heightCm) || cat.heightCm || 120));
-            const hbMin = Math.max(1, Math.min(10080, Number(body.heartbeatIntervalMinutes) || Number(body.offlineMinutes) || 1440));
+            const heightCm = Math.max(1, Math.min(2000, Number(body.heightCm) || cat.heightCm || 120));
+            const hbMin = Math.max(1, Math.min(43200, Number(body.heartbeatIntervalMinutes) || Number(body.offlineMinutes) || 1440));
             const nowIso = new Date().toISOString();
             const deadlineIso = new Date(Date.now() + hbMin * 60000).toISOString();
 
@@ -4307,19 +4307,38 @@ const server = http.createServer(async (req, res) => {
             if (body.name !== undefined && cleanStr(body.name, 80)) bin.name = cleanStr(body.name, 80);
             if (body.street !== undefined) bin.street = cleanStr(body.street, 80) || bin.street || '';
             if (body.categoryId !== undefined) {
-                const cat = BIN_CATEGORY_CATALOG.find(c => c.id === body.categoryId);
+                const cat = BIN_CATEGORIES.find(c => c.id === body.categoryId);
                 if (cat) {
                     bin.categoryId = cat.id;
                     bin.category = cat.name;
-                    if (body.heightCm === undefined) bin.heightCm = cat.defaultHeightCm;
-                    if (body.offlineMinutes === undefined) bin.offlineMinutes = cat.defaultOfflineMin;
+                    if (body.heightCm === undefined) bin.heightCm = cat.heightCm || bin.heightCm;
+                    if (body.offlineMinutes === undefined && body.heartbeatIntervalMinutes === undefined) {
+                        bin.offlineMinutes = cat.offlineMinutes || bin.offlineMinutes;
+                        bin.heartbeatIntervalMinutes = bin.offlineMinutes;
+                    }
                 }
             }
             if (body.heightCm !== undefined && body.heightCm !== '' && Number.isFinite(Number(body.heightCm))) {
-                bin.heightCm = Math.max(30, Math.min(400, Number(body.heightCm)));
+                bin.heightCm = Math.max(1, Math.min(2000, Number(body.heightCm)));
             }
-            if (body.offlineMinutes !== undefined && body.offlineMinutes !== '' && Number.isFinite(Number(body.offlineMinutes))) {
-                bin.offlineMinutes = Math.max(1, Math.min(10080, Number(body.offlineMinutes)));
+            const nextHb = body.heartbeatIntervalMinutes ?? body.offlineMinutes;
+            if (nextHb !== undefined && nextHb !== '' && Number.isFinite(Number(nextHb))) {
+                const hbVal = Math.max(1, Math.min(43200, Number(nextHb)));
+                bin.offlineMinutes = hbVal;
+                bin.heartbeatIntervalMinutes = hbVal;
+                bin.heartbeatDeadlineAt = new Date(Date.now() + hbVal * 60000).toISOString();
+            }
+            if (body.fill !== undefined && body.fill !== '' && Number.isFinite(Number(body.fill))) {
+                bin.fill = Math.max(0, Math.min(100, Number(body.fill)));
+            }
+            if (body.temp !== undefined && body.temp !== '' && Number.isFinite(Number(body.temp))) {
+                bin.temp = Math.max(-40, Math.min(200, Number(body.temp)));
+            }
+            if (body.battery !== undefined && body.battery !== '' && Number.isFinite(Number(body.battery))) {
+                bin.battery = Math.max(0, Math.min(100, Number(body.battery)));
+            }
+            if (body.angle !== undefined && body.angle !== '' && Number.isFinite(Number(body.angle))) {
+                bin.angle = Math.max(0, Math.min(180, Number(body.angle)));
             }
             if (body.lat !== undefined && body.lat !== '' && Number.isFinite(Number(body.lat)) && Math.abs(Number(body.lat)) <= 90) {
                 bin.lat = Number(body.lat);
