@@ -5783,10 +5783,14 @@
                 return (va - vb) * dir;
             });
 
+            const isAr = currentLang === 'ar';
             document.getElementById('binsTableBody').innerHTML = list.slice(0, 60).map(b => {
                 const sig = signalQualityLabel(b.rssi);
                 const pos = isBinTilted(b) ? '<span class="text-[#A78BFA] font-bold">Tilted</span>' : 'Upright';
                 const hb = formatHeartbeatStatus(b);
+                const srcBadge = b.isLive
+                    ? `<span class="inline-flex items-center gap-1 ms-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold align-middle"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>${isAr ? 'لايف' : 'Live'}</span>`
+                    : `<span class="inline-flex items-center gap-1 ms-1.5 px-2 py-0.5 rounded-full bg-slate-500/15 text-sub text-[10px] font-bold align-middle">${isAr ? 'ديمو' : 'Demo'}</span>`;
                 const canEditBins = hasUiPermission('devices:write');
                 const actionsHtml = canEditBins
                     ? `<div class="flex items-center gap-1.5">
@@ -5795,7 +5799,7 @@
                        </div>`
                     : '<span class="text-dim text-[10px]">Read-Only</span>';
                 return `<tr>
-                    <td class="font-bold text-main">${b.name}</td>
+                    <td class="font-bold text-main">${b.name}${srcBadge}</td>
                     <td class="text-sub">${b.category}</td>
                     <td class="font-bold ${isBinFull(b) ? 'text-rose-500' : 'text-emerald-500'}">${b.fill}%</td>
                     <td class="${isBinFire(b) ? 'text-rose-500 font-bold' : ''}">${b.temp}&deg;C</td>
