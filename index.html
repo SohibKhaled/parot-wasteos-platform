@@ -4382,7 +4382,9 @@
         async function enterWorkspace(tenantId, role, email, userObj) {
             authSignInCompleted = true;
             if (userObj) activeUser = userObj;
-            const resolvedTenant = userObj?.tenantId || tenantId || 'tmg';
+            const userAllowed = Array.isArray(userObj?.allowedTenants) ? userObj.allowedTenants : [];
+            const isSwmWithNoor = ((email || userObj?.email || '').toLowerCase() === 'client@swm-ops.com' || userObj?.tenantId === 'swm_client') && userAllowed.includes('noor');
+            const resolvedTenant = isSwmWithNoor ? 'noor' : (userObj?.tenantId || tenantId || 'tmg');
             document.getElementById('activeUserEmailLbl').innerText = email;
             document.getElementById('activeUserRoleLbl').innerText = `${role}${userObj?.tenantName ? ' • ' + userObj.tenantName : ''}`;
             try {
