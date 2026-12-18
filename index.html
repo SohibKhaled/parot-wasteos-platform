@@ -4124,24 +4124,32 @@
             updateLoginBrandIdentity(tenant);
         }
 
-        async function refreshTenantSelectors(tenantsList, canSwitch = true) {
+        async function refreshTenantSelectors(tenantsList, canSwitch = true, allowedList = null) {
             if (Array.isArray(tenantsList) && tenantsList.length) {
                 tenantsList.forEach(t => { TENANTS[t.id] = { ...(TENANTS[t.id] || {}), ...t }; });
             }
+            const allowed = Array.isArray(allowedList) && allowedList.length
+                ? allowedList
+                : (Array.isArray(activeUser?.allowedTenants) && activeUser.allowedTenants.length ? activeUser.allowedTenants : null);
+            const canToggleList = canSwitch || (Array.isArray(allowed) && allowed.length > 1);
             const optsHtml = Object.values(TENANTS)
-                .filter(t => canSwitch || !activeUser || t.id === (activeUser.tenantId || currentTenant))
+                .filter(t => {
+                    if (canSwitch) return true;
+                    if (allowed) return allowed.includes(t.id);
+                    return !activeUser || t.id === (activeUser.tenantId || currentTenant);
+                })
                 .map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.shortName || t.title)}</option>`)
                 .join('');
             const topSel = document.getElementById('tenantSelect');
             if (topSel) {
                 topSel.innerHTML = optsHtml;
                 topSel.value = currentTenant;
-                topSel.disabled = !canSwitch;
-                topSel.classList.toggle('opacity-80', !canSwitch);
-                topSel.classList.toggle('cursor-not-allowed', !canSwitch);
+                topSel.disabled = !canToggleList;
+                topSel.classList.toggle('opacity-80', !canToggleList);
+                topSel.classList.toggle('cursor-not-allowed', !canToggleList);
             }
             const isoBadge = document.getElementById('tenantIsolationBadge');
-            if (isoBadge) isoBadge.classList.toggle('hidden', canSwitch);
+            if (isoBadge) isoBadge.classList.toggle('hidden', canToggleList);
             const admTenants = document.getElementById('adminTenantsCard');
             if (admTenants) admTenants.classList.toggle('hidden', !canSwitch);
 
@@ -4287,7 +4295,7 @@
                 const data = await res.json();
                 currentTenant = data.tenantId || currentTenant;
                 if (data.tenant) TENANTS[currentTenant] = { ...(TENANTS[currentTenant] || {}), ...data.tenant };
-                await refreshTenantSelectors(data.tenants, data.canSwitchTenants !== false);
+                await refreshTenantSelectors(data.tenants, data.canSwitchTenants !== false, data.allowedTenants);
                 applyTenantTheme(currentTenant);
 
                 if (data.anchors) {

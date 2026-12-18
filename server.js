@@ -1011,6 +1011,20 @@ function verifyPasswordAsync(plain, storedHash) {
     });
 }
 
+function getUserAllowedTenants(user) {
+    if (!user) return [];
+    if (user.canSwitchTenants) return tenantsStore.map(t => t.id);
+    const base = user.tenantId || 'tmg';
+    const extra = Array.isArray(user.allowedTenants) ? user.allowedTenants : [];
+    return [...new Set([base, ...extra.filter(id => tenantsStore.some(t => t.id === id))])];
+}
+
+function canUserAccessTenant(user, tenantId) {
+    if (!user || !tenantId) return false;
+    if (user.canSwitchTenants) return tenantsStore.some(t => t.id === tenantId);
+    return getUserAllowedTenants(user).includes(tenantId);
+}
+
 function signSessionToken(user) {
     const payloadObj = {
         uid: user.id,
@@ -1018,6 +1032,7 @@ function signSessionToken(user) {
         name: user.name,
         role: user.role,
         tenantId: user.tenantId || 'tmg',
+        allowedTenants: getUserAllowedTenants(user),
         canSwitchTenants: Boolean(user.canSwitchTenants),
         exp: Date.now() + SESSION_TTL_MS
     };
@@ -1124,6 +1139,7 @@ function sanitizeUserPublic(u) {
         email: u.email,
         role: u.role,
         tenantId: u.tenantId || 'tmg',
+        allowedTenants: getUserAllowedTenants(u),
         tenantName: t?.shortName || t?.title || 'TMG • Madinaty',
         canSwitchTenants: Boolean(u.canSwitchTenants),
         isSuperAdmin: isSuperAdmin(u),
@@ -1493,6 +1509,7 @@ function loadUsersStore() {
             passwordHash: seedPasswordHash('client@swm-ops.com'),
             role: 'Admin',
             tenantId: 'swm_client',
+            allowedTenants: ['swm_client', 'noor'],
             canSwitchTenants: false,
             status: 'approved',
             permissions: [...ALL_PERMISSIONS],
@@ -1522,6 +1539,9 @@ function loadUsersStore() {
                 usersStore = loaded.map(u => ({
                     ...u,
                     tenantId: u.tenantId || 'tmg',
+                    allowedTenants: (u.email || '').toLowerCase() === 'client@swm-ops.com'
+                        ? [...new Set(['swm_client', 'noor', ...(Array.isArray(u.allowedTenants) ? u.allowedTenants : [])])]
+                        : (Array.isArray(u.allowedTenants) ? u.allowedTenants : undefined),
                     canSwitchTenants: u.canSwitchTenants ?? (u.email === 'admin@tmg-madinaty.com'),
                     assignedDriverId: u.assignedDriverId || (u.role === 'Driver' ? 'd1' : null)
                 }));
@@ -2446,7 +2466,8 @@ function buildComplianceMatrix(tenantId) {
 function resolveTenantContext(req, res, reqUrl, user) {
     const requested = cleanStr(reqUrl.searchParams.get('tenantId') || req.headers['x-tenant-id'] || '', 40);
     if (user) {
-        if (requested && requested !== user.tenantId && !user.canSwitchTenants) {
+        if (requested && !canUserAccessTenant(user, requested)) {
+            const allowed = getUserAllowedTenants(user).join(', ');
             logAudit({
                 tenantId: user.tenantId,
                 actorId: user.id,
@@ -2456,12 +2477,12 @@ function resolveTenantContext(req, res, reqUrl, user) {
                 target: requested,
                 status: 'DENIED',
                 ip: getClientIp(req),
-                details: `Tenant-locked user (${user.tenantId}) attempted cross-tenant access to ${requested}`
+                details: `Tenant-locked user (${allowed}) attempted cross-tenant access to ${requested}`
             });
-            sendJson(res, 403, { error: `Tenant isolation enforced: your account is restricted to "${user.tenantId}".` }, req);
+            sendJson(res, 403, { error: `Tenant isolation enforced: your account is restricted to (${allowed}).` }, req);
             return null;
         }
-        const effective = (user.canSwitchTenants && requested && tenantsStore.some(t => t.id === requested))
+        const effective = (requested && canUserAccessTenant(user, requested))
             ? requested
             : (user.tenantId || 'tmg');
         return effective;
@@ -4215,13 +4236,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/tenants') {
         const user = getAuthenticatedUser(req);
         const list = user && !user.canSwitchTenants
-            ? tenantsStore.filter(t => t.id === user.tenantId)
+            ? tenantsStore.filter(t => canUserAccessTenant(user, t.id))
             : tenantsStore;
         return sendJson(res, 200, {
             tenants: list.map(t => ({
                 id: t.id, title: t.title, shortName: t.shortName, sub: t.sub, city: t.city,
                 hardwareMode: t.hardwareMode, color: t.color, sec: t.sec, center: t.center, zoom: t.zoom
             })),
+            allowedTenants: user ? getUserAllowedTenants(user) : [],
             canSwitchTenants: user ? Boolean(user.canSwitchTenants) : true
         }, req);
     }
@@ -4294,7 +4316,7 @@ const server = http.createServer(async (req, res) => {
         const tMeta = getTenantById(tenantId);
         const { bins, packets } = getMergedTenantBins(tenantId);
         const accessibleTenants = user && !user.canSwitchTenants
-            ? tenantsStore.filter(t => t.id === user.tenantId)
+            ? tenantsStore.filter(t => canUserAccessTenant(user, t.id))
             : tenantsStore;
         return sendJson(res, 200, {
             ok: true,
@@ -4308,6 +4330,7 @@ const server = http.createServer(async (req, res) => {
                 id: t.id, title: t.title, shortName: t.shortName, sub: t.sub,
                 hardwareMode: t.hardwareMode, color: t.color, sec: t.sec, center: t.center
             })),
+            allowedTenants: user ? getUserAllowedTenants(user) : [],
             canSwitchTenants: user ? Boolean(user.canSwitchTenants) : true,
             preferences: ts.preferences,
             anchors: ts.anchors,
@@ -6068,7 +6091,7 @@ server.on('upgrade', (req, socket) => {
             return;
         }
         const reqTenant = cleanStr(reqUrl.searchParams.get('tenantId') || 'tmg', 40);
-        const tenantId = user.canSwitchTenants && tenantsStore.some(t => t.id === reqTenant) ? reqTenant : (user.tenantId || 'tmg');
+        const tenantId = canUserAccessTenant(user, reqTenant) ? reqTenant : (user.tenantId || 'tmg');
 
         const accept = crypto.createHash('sha1').update(wsKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
         socket.write(
