@@ -211,10 +211,10 @@ const DEFAULT_TENANTS = [
             { id: 'swm-d2', name: 'Omar Hassan', truck: 'Truck #302 (Isuzu)', homeDepot: 'Client Operations Depot' }
         ],
         seedBins: [
-            { id: 301, code: 'CL-01', name: 'CL-01 • Sector A Main Blvd', street: 'Sector A Main Blvd', category: 'Smart Curb Bin 660L', lat: 30.0465, lng: 31.2330, fill: 86, heightCm: 17, temp: 28, angle: 1, battery: 91, voltageV: 3.57, rssi: -67, imei: '860761079948301', serial: '860761079948301', model: 'DF703 Client Sensor', isLive: false },
-            { id: 302, code: 'CL-02', name: 'CL-02 • Commercial Zone Rd', street: 'Commercial Zone Rd', category: 'Underground Compactor 1100L', lat: 30.0410, lng: 31.2410, fill: 48, heightCm: 62, temp: 26, angle: 0, battery: 95, voltageV: 3.60, rssi: -63, imei: '860761079948302', serial: '860761079948302', model: 'DF703 Client Sensor', isLive: false },
-            { id: 303, code: 'CL-03', name: 'CL-03 • North District Loop', street: 'North District Loop', category: 'Smart Curb Bin 660L', lat: 30.0490, lng: 31.2450, fill: 93, heightCm: 8, temp: 30, angle: 2, battery: 84, voltageV: 3.53, rssi: -70, imei: '860761079948303', serial: '860761079948303', model: 'DF703 Client Sensor', isLive: false },
-            { id: 304, code: 'CL-04', name: 'CL-04 • West Gate Avenue', street: 'West Gate Avenue', category: 'Smart Curb Bin 240L', lat: 30.0385, lng: 31.2290, fill: 29, heightCm: 85, temp: 24, angle: 0, battery: 98, voltageV: 3.62, rssi: -61, imei: '860761079948304', serial: '860761079948304', model: 'DF703 Client Sensor', isLive: false }
+            { id: 301, code: 'CL-01', name: 'CL-01 • Sector A Main Blvd', street: 'Sector A Main Blvd', category: 'Smart Curb Bin 660L', lat: 30.0465, lng: 31.2330, fill: 86, heightCm: 17, temp: 28, angle: 1, battery: 91, voltageV: 3.57, rssi: -67, imei: '860761079948501', serial: '860761079948501', model: 'DF703 Client Sensor', isLive: false },
+            { id: 302, code: 'CL-02', name: 'CL-02 • Commercial Zone Rd', street: 'Commercial Zone Rd', category: 'Underground Compactor 1100L', lat: 30.0410, lng: 31.2410, fill: 48, heightCm: 62, temp: 26, angle: 0, battery: 95, voltageV: 3.60, rssi: -63, imei: '860761079948502', serial: '860761079948502', model: 'DF703 Client Sensor', isLive: false },
+            { id: 303, code: 'CL-03', name: 'CL-03 • North District Loop', street: 'North District Loop', category: 'Smart Curb Bin 660L', lat: 30.0490, lng: 31.2450, fill: 93, heightCm: 8, temp: 30, angle: 2, battery: 84, voltageV: 3.53, rssi: -70, imei: '860761079948503', serial: '860761079948503', model: 'DF703 Client Sensor', isLive: false },
+            { id: 304, code: 'CL-04', name: 'CL-04 • West Gate Avenue', street: 'West Gate Avenue', category: 'Smart Curb Bin 240L', lat: 30.0385, lng: 31.2290, fill: 29, heightCm: 85, temp: 24, angle: 0, battery: 98, voltageV: 3.62, rssi: -61, imei: '860761079948504', serial: '860761079948504', model: 'DF703 Client Sensor', isLive: false }
         ]
     },
     {
@@ -1280,6 +1280,11 @@ function logAudit(event) {
     if (auditLogs.length > 500) auditLogs.pop();
     try {
         fs.mkdirSync(DATA_DIR, { recursive: true });
+        if (fs.existsSync(AUDIT_FILE) && fs.statSync(AUDIT_FILE).size >= 5 * 1024 * 1024) {
+            const rotated = `${AUDIT_FILE}.1`;
+            try { if (fs.existsSync(rotated)) fs.unlinkSync(rotated); } catch {}
+            fs.renameSync(AUDIT_FILE, rotated);
+        }
         fs.appendFileSync(AUDIT_FILE, JSON.stringify(rec) + '\n');
     } catch {}
     return rec;
@@ -1321,7 +1326,24 @@ function verifyAuditLogChain(tenantId = null) {
 function loadAuditLogs() {
     try {
         if (!fs.existsSync(AUDIT_FILE)) return;
-        const lines = fs.readFileSync(AUDIT_FILE, 'utf8').split('\n').filter(Boolean);
+        const stat = fs.statSync(AUDIT_FILE);
+        const maxTailBytes = 512 * 1024;
+        let raw = '';
+        if (stat.size <= maxTailBytes) {
+            raw = fs.readFileSync(AUDIT_FILE, 'utf8');
+        } else {
+            const fd = fs.openSync(AUDIT_FILE, 'r');
+            const buf = Buffer.alloc(maxTailBytes);
+            try {
+                fs.readSync(fd, buf, 0, maxTailBytes, stat.size - maxTailBytes);
+            } finally {
+                fs.closeSync(fd);
+            }
+            raw = buf.toString('utf8');
+            const firstNl = raw.indexOf('\n');
+            if (firstNl >= 0) raw = raw.slice(firstNl + 1);
+        }
+        const lines = raw.split('\n').filter(Boolean);
         for (const line of lines.slice(-400)) {
             try {
                 const rec = JSON.parse(line);

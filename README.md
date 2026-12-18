@@ -32,7 +32,7 @@ Enterprise IoT platform built with **Node.js backend** and **zero-pixelation Vec
 
 ### How DF703 readings are interpreted
 
-- **Fill %** = `(binDepthMm - distance) / binDepthMm`. Default depth `BIN_DEPTH_MM` (1200 mm); set the real depth per sensor with the settings endpoint above.
+- **Fill %** = `(binDepthMm - distance) / binDepthMm`. Default depth `BIN_DEPTH_MM` (1000 mm); set the real depth per sensor with the settings endpoint above.
 - **No echo:** a distance of `9999 mm` (`0x270F`) means the ultrasonic pulse got no echo (sensor tilted, lid open, nothing in range). It is shown as "No echo", not 0%, and the bin keeps its last valid fill.
 - **Battery:** the sensor reports voltage only. The platform shows the median of the last 5 readings plus a state: `good`, `low` (< `BATT_LOW_V`, default 3.3 V, or the sensor's own low-battery bit) or `critical` (< `BATT_CRITICAL_V`, default 3.1 V).
 - **Signal:** RSRP arrives as dBm x 10 (`-650` = -65.0 dBm) and is exposed as `rsrpDbm`.
