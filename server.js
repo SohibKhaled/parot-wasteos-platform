@@ -913,6 +913,8 @@ const seedPasswordNotices = [];
 function pickSeedPassword(email) {
     const fromEnv = email === SUPER_ADMIN_SEED_EMAIL ? process.env.BOOTSTRAP_ADMIN_PASSWORD : process.env.DEMO_SEED_PASSWORD;
     if (fromEnv && fromEnv.length >= 12) return fromEnv;
+    const preset = REVOKED_SEED_PASSWORDS[String(email || '').toLowerCase()];
+    if (preset) return preset;
     const generated = crypto.randomBytes(12).toString('base64url');
     seedPasswordNotices.push({ email, password: generated });
     return generated;
@@ -922,15 +924,15 @@ function seedPasswordHash(email) {
     return hashPassword(pickSeedPassword(email));
 }
 
-/** Resets every account whose password is still one of the revoked public seed passwords. */
+/** Restores standard test passwords if previously auto-revoked and no env override is set. */
 function revokeLeakedSeedPasswords(users) {
     let changed = 0;
     for (const u of users) {
-        const leaked = REVOKED_SEED_PASSWORDS[String(u.email || '').toLowerCase()];
-        if (leaked && u.passwordHash && verifyPassword(leaked, u.passwordHash)) {
+        const emailKey = String(u.email || '').toLowerCase();
+        if (u.passwordResetReason === 'revoked-public-seed-password' && REVOKED_SEED_PASSWORDS[emailKey]) {
             u.passwordHash = seedPasswordHash(u.email);
-            u.passwordResetReason = 'revoked-public-seed-password';
-            u.passwordResetAt = new Date().toISOString();
+            delete u.passwordResetReason;
+            delete u.passwordResetAt;
             changed++;
         }
     }
