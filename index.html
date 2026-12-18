@@ -4358,6 +4358,7 @@
                     applyTenantMapBounds(adminLocMap, center, 13);
                     renderAdminLocMarkers();
                 }
+                setNoorPlanVisible(currentTenant === 'noor', true);
                 if (data.overviewReport) renderOverviewReporting(data.overviewReport);
                 if (activeUser?.role === 'Admin') {
                     setTimeout(() => { loadIntegrationsAdmin().catch(() => {}); }, 150);
@@ -4824,8 +4825,10 @@
             ]
         };
         const noorPlanState = (() => {
-            try { return Object.assign({ visible: true, opacity: 0.9 }, JSON.parse(localStorage.getItem('parot_noor_plan') || '{}')); }
-            catch (e) { return { visible: true, opacity: 0.9 }; }
+            try {
+                const saved = JSON.parse(localStorage.getItem('parot_noor_plan') || '{}');
+                return { visible: false, opacity: Math.max(0.15, Math.min(1, Number(saved.opacity) || 0.9)) };
+            } catch (e) { return { visible: false, opacity: 0.9 }; }
         })();
         const noorPlanLayers = []; // { map, group, image }
 
@@ -4842,7 +4845,7 @@
         }
 
         function saveNoorPlanState() {
-            try { localStorage.setItem('parot_noor_plan', JSON.stringify({ visible: noorPlanState.visible, opacity: noorPlanState.opacity })); } catch (e) {}
+            try { localStorage.setItem('parot_noor_plan', JSON.stringify({ opacity: noorPlanState.opacity })); } catch (e) {}
         }
 
         function attachNoorPlan(mapInst) {
@@ -4863,7 +4866,7 @@
             L.circleMarker(NOOR_PLAN.mainEntrance, {
                 pane: 'noorPlanPane', interactive: false, radius: 5, color: '#fff', weight: 2, fillColor: '#D97706', fillOpacity: 1
             }).bindTooltip(noorPlanText('entrance'), { permanent: false, direction: 'top' }).addTo(group);
-            if (noorPlanState.visible) group.addTo(mapInst);
+            if (currentTenant === 'noor') group.addTo(mapInst);
             mapInst._noorPlan = { group, image };
             noorPlanLayers.push({ map: mapInst, group, image });
         }
@@ -4982,7 +4985,7 @@
             overviewFleetLayer = L.featureGroup().addTo(map);
             renderMapMarkers('all');
             renderOverviewFleetLayer();
-            syncNoorPlanUi();
+            setNoorPlanVisible(currentTenant === 'noor', false);
         }
 
         function toggleOverviewFleetOverlay() {
