@@ -77,7 +77,14 @@ let tcpServerActive = false;
 //                       "Authorization: Bearer <INGEST_TOKEN>"
 // ---------------------------------------------------------------------------
 const SOCKET_IDLE_MS = (Number(process.env.DF703_SOCKET_IDLE_S) || 120) * 1000;
-const DATA_DIR = process.env.DATA_DIR || path.join(ROOT_DIR, 'data');
+// Persistent storage: honour DATA_DIR, otherwise auto-use an attached Railway Volume, otherwise ./data
+// (./data is EPHEMERAL on Railway/Render containers and is wiped on every redeploy).
+const PERSIST_DIR_CONFIGURED = Boolean(process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH);
+const DATA_DIR = process.env.DATA_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(ROOT_DIR, 'data');
+const IS_CLOUD_HOST = Boolean(process.env.RAILWAY_ENVIRONMENT_ID || process.env.RAILWAY_PROJECT_ID || process.env.RENDER_SERVICE_ID);
+if (IS_CLOUD_HOST && !PERSIST_DIR_CONFIGURED) {
+    console.warn('[STORAGE] WARNING: no persistent volume detected. Bins, users and sensor data live in an ephemeral folder and WILL BE LOST on every redeploy. Attach a Railway Volume (mount path e.g. /data) and set DATA_DIR=/data.');
+}
 const PACKETS_FILE = path.join(DATA_DIR, 'df703_packets.jsonl');
 const INGEST_TOKEN = process.env.INGEST_TOKEN || '';
 const DEVICE_SETTINGS_FILE = path.join(DATA_DIR, 'df703_device_settings.json');
@@ -1835,7 +1842,7 @@ function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
 
     // Check whether IMEI is an approved bin in this tenant; otherwise queue for guided onboarding
     const approvedBin = (ts.bins || []).find(b => b.imei === parsed.imei);
-    if (!approvedBin && ts.tenantId !== 'tmg') {
+    if (!approvedBin) {
         const existingPending = (ts.pendingDevices || []).find(d => d.serial === parsed.imei);
         const sigText = typeof parsed.rsrpDbm === 'number' ? (parsed.rsrpDbm >= -80 ? 'Strong' : 'Good') : 'Strong';
         if (existingPending) {
@@ -5380,6 +5387,7 @@ const server = http.createServer(async (req, res) => {
             tcpStats,
             connectedDevices: [...liveSockets.keys()],
             knownDevices: deviceState.size,
+            persistentStorage: { dataDir: DATA_DIR, configured: PERSIST_DIR_CONFIGURED, cloudHost: IS_CLOUD_HOST, ok: !IS_CLOUD_HOST || PERSIST_DIR_CONFIGURED },
             uptimeSeconds: Math.round(process.uptime()),
             timestamp: new Date().toISOString()
         }, req);

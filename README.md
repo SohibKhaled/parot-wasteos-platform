@@ -70,3 +70,17 @@ node server.js
 
 **PAROT Corp** — *Smart City & Fleet Operations*
 Website: https://parotcorp.com
+
+---
+
+## Persistent storage (IMPORTANT on Railway / Render)
+
+Bins, users, tenants and sensor history are stored as files in `DATA_DIR`. Container filesystems on Railway are
+**ephemeral** — without a volume everything is wiped on every redeploy (bins "disappear").
+
+1. In Railway: **Service → Settings → Volumes → New Volume**, mount path `/data`.
+2. Add the variable `DATA_DIR=/data` (a Railway Volume is also auto-detected via `RAILWAY_VOLUME_MOUNT_PATH`).
+3. Redeploy once. From then on bins, users and settings survive updates. `GET /health` (signed-in admin) reports `persistentStorage.ok`.
+
+Recovery: a live sensor that reconnects with an unknown IMEI now appears under **Pending Devices** (including on the TMG
+tenant), so it can be re-approved in one click.
