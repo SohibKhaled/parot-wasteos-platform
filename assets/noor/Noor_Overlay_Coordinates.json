@@ -1,0 +1,43 @@
+{
+  "status": "PROVISIONAL - visually estimated, not surveyed; use for illustrative overlay only",
+  "crs": "EPSG:4326",
+  "image": "Noor_Provisional_Map_Overlay.png",
+  "bounds_leaflet_lat_lon": [
+    [
+      30.086750000000006,
+      31.859083333333334
+    ],
+    [
+      30.144500000000008,
+      31.9125
+    ]
+  ],
+  "bounds_mapbox_lon_lat": [
+    [
+      31.859083333333334,
+      30.144500000000008
+    ],
+    [
+      31.9125,
+      30.144500000000008
+    ],
+    [
+      31.9125,
+      30.086750000000006
+    ],
+    [
+      31.859083333333334,
+      30.086750000000006
+    ]
+  ],
+  "main_entrance_estimate_lon_lat": [
+    31.888916874259277,
+    30.09474089368494
+  ],
+  "source_project_pin_lat_lon": [
+    30.118606818626,
+    31.890723406977
+  ],
+  "source": "User's PDF; Esri World Imagery (imagery date not established); Egyptian Gazette 199, 7 Sept 2021, p22; Aqarmap listing",
+  "notes": "Image includes planned shelterbelt; polygon is a trace of the marketing illustration, not the legal 5000-feddan parcel."
+}

@@ -40,6 +40,7 @@ const MIME_TYPES = {
     '.json': 'application/json; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.png': 'image/png',
+    '.webp': 'image/webp',
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.pdf': 'application/pdf',
@@ -537,21 +538,24 @@ function getOrCreateSessionSecret() {
             const s = fs.readFileSync(SESSION_SECRET_FILE, 'utf8').trim();
             if (s.length >= 32) return s;
         }
-        // On cloud hosts without persistent volumes (e.g. Railway ephemeral containers),
-        // derive a stable secret from the service identity so sessions survive restarts/deploys.
-        const stableCloudSeed = process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID || process.env.RAILWAY_PUBLIC_DOMAIN || process.env.RENDER_SERVICE_ID || '';
-        const generated = stableCloudSeed
-            ? crypto.createHash('sha256').update(`parot-wasteos-stable-secret::${stableCloudSeed}::${process.env.RAILWAY_ENVIRONMENT_ID || 'prod'}`).digest('hex')
-            : crypto.randomBytes(48).toString('hex');
+        // Never derive the secret from host identifiers (project/service ids, domains): anyone who
+        // learns them could forge sessions. Set SESSION_SECRET (>= 32 chars) in production so
+        // sessions survive redeploys; otherwise a random secret is generated and kept in DATA_DIR.
+        console.warn('[SECURITY] SESSION_SECRET is not set: using a random secret stored in DATA_DIR. Set SESSION_SECRET (>= 32 chars) in production.');
+        const generated = crypto.randomBytes(48).toString('hex');
         fs.mkdirSync(DATA_DIR, { recursive: true });
         fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
         return generated;
     } catch {
-        const stableCloudSeed = process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID || 'parot-fallback-seed';
-        return crypto.createHash('sha256').update(`parot-wasteos-stable-secret::${stableCloudSeed}`).digest('hex');
+        console.warn('[SECURITY] Could not persist a session secret; sessions will reset on restart. Set SESSION_SECRET.');
+        return crypto.randomBytes(48).toString('hex');
     }
 }
 const SESSION_SECRET = getOrCreateSessionSecret();
+const PUBLIC_STATIC_FILES = new Set(['index.html', 'manifest.json', 'sw.js', 'mapbox-gl-rtl-text.js']);
+const INTERNAL_DOCS = new Set(['TMG_Hosting_Security_LoadTesting_Report.pdf', 'DF703_Sensor_Live_Test_Brief.pdf']);
+const PROPOSAL_DOCS = new Set(['proposal.html', 'starlink_proposal.html', 'PAROT_StarLink_Proposal_QT000013.pdf', 'PAROT_Commercial_Technical_Proposal_NEXORA.pdf']);
+const ALLOW_DEMO_LOGIN = String(process.env.ALLOW_DEMO_LOGIN || '').toLowerCase() === 'true';
 const SECRETS_AES_KEY = crypto.createHash('sha256').update(`${SESSION_SECRET}::parot-wasteos-aes-256-v1`).digest();
 
 let packetSeq = 0;
@@ -884,6 +888,60 @@ function verifyPassword(plain, storedHash) {
     const a = Buffer.from(actual, 'hex');
     const b = Buffer.from(expected, 'hex');
     return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------------------------------------------------------------------------
+// Seed accounts. Their passwords used to be hard-coded here and are public in the git history,
+// so they are REVOKED: they are kept only to detect accounts still using them.
+// New seeds get BOOTSTRAP_ADMIN_PASSWORD (super admin) or DEMO_SEED_PASSWORD (other accounts)
+// from the environment (min 12 chars), or a random one-time password printed once to the log.
+// ---------------------------------------------------------------------------
+const SUPER_ADMIN_SEED_EMAIL = 'admin@tmg-madinaty.com';
+const REVOKED_SEED_PASSWORDS = {
+    'admin@tmg-madinaty.com': 'TmgAdmin#2026',
+    'ops.admin@tmg-madinaty.com': 'TmgOpsAdmin#2026',
+    'ops@tmg-madinaty.com': 'TmgOps#2026',
+    'driver101@tmg-madinaty.com': 'TmgDriver#2026',
+    'audit@tmg-madinaty.com': 'TmgAudit#2026',
+    'admin@palmhills.demo': 'PalmAdmin#2026',
+    'driver201@palmhills.demo': 'PalmDriver#2026',
+    'admin@kafd.demo': 'KafdAdmin#2026',
+    'client@swm-ops.com': 'SwmClient#2026'
+};
+const seedPasswordNotices = [];
+
+function pickSeedPassword(email) {
+    const fromEnv = email === SUPER_ADMIN_SEED_EMAIL ? process.env.BOOTSTRAP_ADMIN_PASSWORD : process.env.DEMO_SEED_PASSWORD;
+    if (fromEnv && fromEnv.length >= 12) return fromEnv;
+    const generated = crypto.randomBytes(12).toString('base64url');
+    seedPasswordNotices.push({ email, password: generated });
+    return generated;
+}
+
+function seedPasswordHash(email) {
+    return hashPassword(pickSeedPassword(email));
+}
+
+/** Resets every account whose password is still one of the revoked public seed passwords. */
+function revokeLeakedSeedPasswords(users) {
+    let changed = 0;
+    for (const u of users) {
+        const leaked = REVOKED_SEED_PASSWORDS[String(u.email || '').toLowerCase()];
+        if (leaked && u.passwordHash && verifyPassword(leaked, u.passwordHash)) {
+            u.passwordHash = seedPasswordHash(u.email);
+            u.passwordResetReason = 'revoked-public-seed-password';
+            u.passwordResetAt = new Date().toISOString();
+            changed++;
+        }
+    }
+    return changed;
+}
+
+function printSeedPasswordNotices() {
+    if (!seedPasswordNotices.length) return;
+    console.warn('[SECURITY] One-time passwords for seed accounts (shown once; sign in and change them, or set BOOTSTRAP_ADMIN_PASSWORD / DEMO_SEED_PASSWORD):');
+    for (const n of seedPasswordNotices) console.warn(`[SECURITY]   ${n.email}  ->  ${n.password}`);
+    seedPasswordNotices.length = 0;
 }
 
 function verifyPasswordAsync(plain, storedHash) {
@@ -1247,7 +1305,7 @@ function loadUsersStore() {
             id: 'u-admin-1',
             name: 'Platform Super Admin',
             email: 'admin@tmg-madinaty.com',
-            passwordHash: hashPassword('TmgAdmin#2026'),
+            passwordHash: seedPasswordHash('admin@tmg-madinaty.com'),
             role: 'Admin',
             tenantId: 'tmg',
             canSwitchTenants: true,
@@ -1261,7 +1319,7 @@ function loadUsersStore() {
             id: 'u-ops-admin-1',
             name: 'TMG Operations Admin',
             email: 'ops.admin@tmg-madinaty.com',
-            passwordHash: hashPassword('TmgOpsAdmin#2026'),
+            passwordHash: seedPasswordHash('ops.admin@tmg-madinaty.com'),
             role: 'Admin',
             tenantId: 'tmg',
             canSwitchTenants: false,
@@ -1275,7 +1333,7 @@ function loadUsersStore() {
             id: 'u-ops-1',
             name: 'Madinaty Fleet Supervisor',
             email: 'ops@tmg-madinaty.com',
-            passwordHash: hashPassword('TmgOps#2026'),
+            passwordHash: seedPasswordHash('ops@tmg-madinaty.com'),
             role: 'Supervisor',
             tenantId: 'tmg',
             canSwitchTenants: false,
@@ -1289,7 +1347,7 @@ function loadUsersStore() {
             id: 'u-drv-1',
             name: 'Ahmed Mostafa (#101)',
             email: 'driver101@tmg-madinaty.com',
-            passwordHash: hashPassword('TmgDriver#2026'),
+            passwordHash: seedPasswordHash('driver101@tmg-madinaty.com'),
             role: 'Driver',
             tenantId: 'tmg',
             canSwitchTenants: false,
@@ -1304,7 +1362,7 @@ function loadUsersStore() {
             id: 'u-aud-1',
             name: 'TMG Security Auditor',
             email: 'audit@tmg-madinaty.com',
-            passwordHash: hashPassword('TmgAudit#2026'),
+            passwordHash: seedPasswordHash('audit@tmg-madinaty.com'),
             role: 'Auditor',
             tenantId: 'tmg',
             canSwitchTenants: false,
@@ -1318,7 +1376,7 @@ function loadUsersStore() {
             id: 'u-ph-admin',
             name: 'Palm Hills Admin',
             email: 'admin@palmhills.demo',
-            passwordHash: hashPassword('PalmAdmin#2026'),
+            passwordHash: seedPasswordHash('admin@palmhills.demo'),
             role: 'Admin',
             tenantId: 'palm_hills',
             canSwitchTenants: false,
@@ -1332,7 +1390,7 @@ function loadUsersStore() {
             id: 'u-ph-drv',
             name: 'Hossam El-Din (#201)',
             email: 'driver201@palmhills.demo',
-            passwordHash: hashPassword('PalmDriver#2026'),
+            passwordHash: seedPasswordHash('driver201@palmhills.demo'),
             role: 'Driver',
             tenantId: 'palm_hills',
             canSwitchTenants: false,
@@ -1347,7 +1405,7 @@ function loadUsersStore() {
             id: 'u-kf-admin',
             name: 'KAFD Admin',
             email: 'admin@kafd.demo',
-            passwordHash: hashPassword('KafdAdmin#2026'),
+            passwordHash: seedPasswordHash('admin@kafd.demo'),
             role: 'Admin',
             tenantId: 'kafd',
             canSwitchTenants: false,
@@ -1361,7 +1419,7 @@ function loadUsersStore() {
             id: 'u-swm-client-admin',
             name: 'Client Operations Admin',
             email: 'client@swm-ops.com',
-            passwordHash: hashPassword('SwmClient#2026'),
+            passwordHash: seedPasswordHash('client@swm-ops.com'),
             role: 'Admin',
             tenantId: 'swm_client',
             canSwitchTenants: false,
@@ -1382,18 +1440,28 @@ function loadUsersStore() {
                     canSwitchTenants: u.canSwitchTenants ?? (u.email === 'admin@tmg-madinaty.com'),
                     assignedDriverId: u.assignedDriverId || (u.role === 'Driver' ? 'd1' : null)
                 }));
+                const addedEmails = new Set();
                 defaultUsers.forEach(def => {
                     if (!usersStore.some(u => u.email.toLowerCase() === def.email.toLowerCase())) {
                         usersStore.push(def);
+                        addedEmails.add(def.email);
                     }
                 });
+                // Drop one-time passwords generated for seeds that already exist (they were never stored).
+                const keep = seedPasswordNotices.filter(n => addedEmails.has(n.email));
+                seedPasswordNotices.length = 0;
+                seedPasswordNotices.push(...keep);
+                const revoked = revokeLeakedSeedPasswords(usersStore);
+                if (revoked) console.warn(`[SECURITY] Reset ${revoked} account(s) that still used a public seed password.`);
                 saveUsersStore();
+                printSeedPasswordNotices();
                 return;
             }
         }
     } catch {}
     usersStore = defaultUsers;
     saveUsersStore();
+    printSeedPasswordNotices();
 }
 
 function checkRateLimit(key, limit, windowMs) {
@@ -1901,6 +1969,16 @@ function binaryType03ToAscii(hexFrame) {
     return fixed + Buffer.from(addrHex, 'hex').toString('latin1') + tail;
 }
 
+/**
+ * HTTP ingest is allowed with the INGEST_TOKEN (gateways) or for a signed-in user who may write devices
+ * (dashboard test bench). Without INGEST_TOKEN, anonymous callers are refused: they could inject fake
+ * fire/fall alarms. The raw TCP listener stays open because the DF703 cannot authenticate.
+ */
+function isIngestAllowed(req) {
+    if (INGEST_TOKEN && (req.headers.authorization || '') === `Bearer ${INGEST_TOKEN}`) return true;
+    return userHasPermission(getAuthenticatedUser(req), 'devices:write');
+}
+
 function isAuthorized(req) {
     if (!INGEST_TOKEN) return true;
     return (req.headers.authorization || '') === `Bearer ${INGEST_TOKEN}`;
@@ -2303,7 +2381,10 @@ function resolveTenantContext(req, res, reqUrl, user) {
             : (user.tenantId || 'tmg');
         return effective;
     }
-    return (requested && tenantsStore.some(t => t.id === requested)) ? requested : 'tmg';
+    // Anonymous callers never get tenant data (previously defaulted to "tmg" and leaked it).
+    logAudit({ action: 'AUTH_REQUIRED', target: req.url, status: 'DENIED', ip: getClientIp(req), details: 'Anonymous tenant-scoped request' });
+    sendJson(res, 401, { error: 'Authentication required. Please sign in.' }, req);
+    return null;
 }
 
 function updateDriverGpsAndAdherence(tenantId, body, actor, ip) {
@@ -3789,7 +3870,7 @@ const server = http.createServer(async (req, res) => {
     // =========================================================================
     if (req.method === 'GET' && pathname === '/api/auth/session') {
         const user = getAuthenticatedUser(req);
-        if (!user) return sendJson(res, 200, { authenticated: false, user: null }, req);
+        if (!user) return sendJson(res, 200, { authenticated: false, user: null, demoLoginEnabled: ALLOW_DEMO_LOGIN }, req);
         return sendJson(res, 200, { authenticated: true, user: sanitizeUserPublic(user) }, req);
     }
 
@@ -3938,6 +4019,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/auth/demo-login') {
+        // Password-less quick access is for local demos only. It is OFF unless ALLOW_DEMO_LOGIN=true.
+        if (!ALLOW_DEMO_LOGIN) {
+            logAudit({ action: 'DEMO_LOGIN_BLOCKED', target: pathname, status: 'DENIED', ip, details: 'Demo login disabled' });
+            return sendJson(res, 404, { error: 'Not Found' }, req);
+        }
         try {
             const body = await readJsonBody(req);
             const roleReq = cleanStr(body.role || 'Admin', 40);
@@ -4349,6 +4435,11 @@ const server = http.createServer(async (req, res) => {
             if (body.imei !== undefined) {
                 const nextImei = cleanStr(body.imei, 32).replace(/[^0-9A-Za-z_-]/g, '');
                 if (nextImei && nextImei !== oldImei) {
+                    const owner = imeiToTenant.get(nextImei);
+                    if (owner && owner !== tenantId) {
+                        logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_IMEI_CONFLICT', target: nextImei, status: 'DENIED', ip, details: 'IMEI belongs to another tenant' });
+                        return sendJson(res, 409, { error: 'This IMEI is already registered to another account.' }, req);
+                    }
                     if (oldImei) imeiToTenant.delete(oldImei);
                     bin.imei = nextImei;
                     bin.serial = nextImei;
@@ -5274,6 +5365,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && (pathname === '/health' || pathname === '/api/health')) {
+        // Anonymous health checks get liveness only; sensor IMEIs and TCP stats need a signed-in admin.
+        const healthUser = getAuthenticatedUser(req);
+        if (!userHasPermission(healthUser, 'devices:write')) {
+            return sendJson(res, 200, { status: 'ok', tcpBridgeActive: tcpServerActive, timestamp: new Date().toISOString() }, req);
+        }
         return sendJson(res, 200, {
             status: 'ok',
             service: 'tmg-madinaty-smart-waste',
@@ -5292,15 +5388,13 @@ const server = http.createServer(async (req, res) => {
             platform: 'Smart Waste Solution - TMG (Madinaty)',
             version: '3.0.0-OWASP',
             protocolSupport: 'Dingtek DF703 4G V2.8 (TCP + HTTPS API Gateway)',
-            ingestReady: true,
-            recentTelemetryCount: telemetryLog.length,
-            recentPacketsCount: df703Packets.length,
-            recentTelemetry: telemetryLog.slice(0, 20)
+            ingestReady: true
         }, req);
     }
 
     // Legacy / generic JSON telemetry endpoint
     if (req.method === 'POST' && pathname === '/api/telemetry') {
+        if (!isIngestAllowed(req)) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' }, req);
         try {
             const payload = await readJsonBody(req);
             const record = {
@@ -5321,7 +5415,7 @@ const server = http.createServer(async (req, res) => {
 
     // Dingtek DF703 4G V2.8 Ingestion Endpoint
     if (req.method === 'POST' && pathname === '/api/df703/ingest') {
-        if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' }, req);
+        if (!isIngestAllowed(req)) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' }, req);
         try {
             const body = await readJsonBody(req);
             if (!body.rawHex) {
@@ -5451,7 +5545,12 @@ const server = http.createServer(async (req, res) => {
 
     // Latest state of every DF703 that has reported (one row per IMEI)
     if (req.method === 'GET' && pathname === '/api/df703/devices') {
+        const actor = requirePermission(req, res, 'bins:read');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
         const devices = [...deviceState.values()]
+            .filter(d => resolvePacketTenant(d.imei) === tenantId)
             .map(d => ({ ...d, settings: { binDepthMm: defaultBinDepthMm, ...deviceSettings[d.imei] }, connected: liveSockets.has(d.imei), pendingDownlinks: (downlinkQueue.get(d.imei) || []).length }))
             .sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
         return sendJson(res, 200, { count: devices.length, devices });
@@ -5459,7 +5558,11 @@ const server = http.createServer(async (req, res) => {
     // Per-sensor settings, e.g. the bin depth used for fill % (persisted in DATA_DIR)
     const settingsMatch = req.method === 'POST' && pathname.match(/^\/api\/df703\/devices\/(\d{6,20})\/settings$/);
     if (settingsMatch) {
-        if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Missing or invalid Bearer token' });
+        const actor = requirePermission(req, res, 'devices:write');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        if (resolvePacketTenant(settingsMatch[1]) !== tenantId) return sendJson(res, 404, { error: 'Device not found' }, req);
         try {
             const imei = settingsMatch[1];
             const body = await readJsonBody(req);
@@ -5477,6 +5580,11 @@ const server = http.createServer(async (req, res) => {
     }
     const devMatch = req.method === 'GET' && pathname.match(/^\/api\/df703\/devices\/(\d{6,20})$/);
     if (devMatch) {
+        const actor = requirePermission(req, res, 'bins:read');
+        if (!actor) return;
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        if (resolvePacketTenant(devMatch[1]) !== tenantId) return sendJson(res, 404, { error: 'Device not found' }, req);
         const imei = devMatch[1];
         const state = deviceState.get(imei);
         if (!state) return sendJson(res, 404, { error: `No packets received from IMEI ${imei}` });
@@ -5537,8 +5645,16 @@ const server = http.createServer(async (req, res) => {
                 return sendJson(res, 403, { error: 'Cannot generate pairing token for another driver', code: 'OBJECT_OWNERSHIP_DENIED' }, req);
             }
             const ds = ts.driverStates[drvId] || Object.values(ts.driverStates)[0];
+            // The phone must get the DRIVER's own session (Driver role, GPS/route only), never the session
+            // of whoever generated the code: an admin pairing a phone used to hand it full admin rights.
+            const driverUser = actor.role === 'Driver'
+                ? actor
+                : usersStore.find(u => u.status === 'approved' && u.role === 'Driver' && (u.tenantId || 'tmg') === tenantId && u.assignedDriverId === drvId);
+            if (!driverUser) {
+                return sendJson(res, 409, { error: `No approved Driver account is linked to driver "${drvId}". Create one in Users & Access first.`, code: 'DRIVER_ACCOUNT_REQUIRED' }, req);
+            }
             const pairCode = crypto.randomBytes(3).toString('hex').toUpperCase();
-            const mobileToken = signSessionToken(actor);
+            const mobileToken = signSessionToken(driverUser);
             const expiresAt = Date.now() + 15 * 60 * 1000;
             mobilePairingTokens.set(pairCode, {
                 token: mobileToken,
@@ -5546,7 +5662,7 @@ const server = http.createServer(async (req, res) => {
                 driverId: drvId,
                 driverName: ds?.driverName || actor.name,
                 truck: ds?.truck || 'Assigned Truck',
-                userId: actor.id,
+                userId: driverUser.id,
                 expiresAt
             });
             const origin = req.headers.origin || `http://${req.headers.host || 'localhost:' + PORT}`;
@@ -5744,7 +5860,8 @@ const server = http.createServer(async (req, res) => {
     // 3-Month Excel-Compatible CSV History Export
     if (req.method === 'GET' && pathname === '/api/export/history.csv') {
         const user = getAuthenticatedUser(req);
-        const tenantId = resolveTenantContext(req, res, reqUrl, user) || 'tmg';
+        const tenantId = resolveTenantContext(req, res, reqUrl, user);
+        if (!tenantId) return;
         const csv = buildQuarterlyHistoryCsv();
         setSecurityAndCorsHeaders(res, 'text/csv; charset=utf-8', req);
         res.setHeader('Content-Disposition', `attachment; filename="${tenantId}_SmartWaste_History.csv"`);
@@ -5815,8 +5932,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     const baseName = path.basename(resolvedPath);
-    if (resolvedPath.startsWith(path.resolve(DATA_DIR) + path.sep) || baseName === 'df703_gateway.py' ||
-        baseName.startsWith('.') || baseName === 'server.js' || baseName === 'Dockerfile' || baseName === 'package.json') {
+    // Allow-list: only the app's own public assets are served. Everything else in the repo
+    // (README, package-lock, data/, proposals, PDFs, source) is never exposed.
+    const relPublic = path.relative(ROOT_DIR, resolvedPath).split(path.sep).join('/');
+    const isPublicAsset = PUBLIC_STATIC_FILES.has(relPublic) || relPublic.startsWith('driver-mobile-app/www/') || relPublic.startsWith('assets/');
+    // Internal documents: signed-in users only; commercial proposals: PAROT super admins only.
+    const docUser = (INTERNAL_DOCS.has(relPublic) || PROPOSAL_DOCS.has(relPublic)) ? getAuthenticatedUser(req) : null;
+    const isAllowedDoc = (INTERNAL_DOCS.has(relPublic) && docUser) || (PROPOSAL_DOCS.has(relPublic) && isSuperAdmin(docUser));
+    if (resolvedPath.startsWith(path.resolve(DATA_DIR) + path.sep) || baseName.startsWith('.') || !(isPublicAsset || isAllowedDoc)) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         return res.end('Not Found');
     }
@@ -5845,10 +5968,18 @@ server.on('upgrade', (req, socket) => {
         const token = reqUrl.searchParams.get('token') || parseCookies(req).tmg_session || '';
         const claims = verifySessionToken(token);
         const user = claims ? usersStore.find(u => u.id === claims.uid && u.status === 'approved') : null;
+        // Live pushes carry tenant data (packets, GPS): signed-in users only, and only from our own
+        // origin (blocks cross-site WebSocket hijacking with the session cookie).
+        const origin = req.headers.origin;
+        let sameOrigin = true;
+        if (origin) { try { sameOrigin = new URL(origin).host === req.headers.host; } catch { sameOrigin = false; } }
+        if (!user || !sameOrigin) {
+            socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+        }
         const reqTenant = cleanStr(reqUrl.searchParams.get('tenantId') || 'tmg', 40);
-        const tenantId = user
-            ? (user.canSwitchTenants && tenantsStore.some(t => t.id === reqTenant) ? reqTenant : (user.tenantId || 'tmg'))
-            : (tenantsStore.some(t => t.id === reqTenant) ? reqTenant : 'tmg');
+        const tenantId = user.canSwitchTenants && tenantsStore.some(t => t.id === reqTenant) ? reqTenant : (user.tenantId || 'tmg');
 
         const accept = crypto.createHash('sha1').update(wsKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
         socket.write(

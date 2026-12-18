@@ -1139,7 +1139,7 @@
                     <button type="submit" class="w-full py-3 pill-btn-primary text-sm font-bold">Submit Access Request (Needs Admin Approval)</button>
                 </form>
 
-                <div class="pt-3 border-t border-hair">
+                <div id="authQuickDemoBlock" class="pt-3 border-t border-hair hidden">
                     <div class="text-xs font-semibold text-dim mb-2" data-i18n="auth_quick">Verified Role Demo Profiles (OWASP RBAC + Multi-Tenant)</div>
                     <div class="grid grid-cols-2 gap-2 text-xs">
                         <button type="button" onclick="quickLogin('tmg', 'Super Admin', 'admin@tmg-madinaty.com')" class="soft-well p-2.5 text-start hover:opacity-90 transition flex items-center gap-2 border border-amber-500/30">
@@ -1844,6 +1844,7 @@
                                     <span class="w-px h-3.5 bg-slate-400/25"></span>
                                     <button type="button" onclick="setMapBaseLayer('auto', this)" class="map-l-btn seg-pill is-active !px-2.5 !py-1" data-i18n="map_street">Street HD</button>
                                     <button type="button" onclick="setMapBaseLayer('satellite', this)" class="map-l-btn seg-pill !px-2.5 !py-1" data-i18n="map_sat">Satellite</button>
+                                    <button type="button" id="noorPlanToggleBtn" onclick="toggleNoorPlan()" class="seg-pill is-active !px-2.5 !py-1 text-[11px] flex items-center gap-1" title="NOOR City masterplan"><i class="fa-solid fa-city text-[#D97706]"></i><span>NOOR</span></button>
                                     <button type="button" id="dashViewToggleBtn" onclick="toggleDashView()" class="seg-pill !px-2.5 !py-1" data-i18n="map_list">List</button>
                                 </div>
                             </div>
@@ -1860,6 +1861,14 @@
                                 <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-[#06B6D4]"></span><span data-i18n="legend_truck">Live Truck</span></span>
                             </div>
 
+                            <div id="noorPlanLegend" class="hidden absolute bottom-12 end-3 z-[400] frosted-hud rounded-2xl p-2.5 text-[10.5px] text-main w-60 max-h-[60%] overflow-y-auto">
+                                <details>
+                                    <summary class="cursor-pointer font-bold text-xs flex items-center gap-1.5"><i class="fa-solid fa-city text-[#D97706]"></i><span data-noor="title">NOOR City — masterplan</span></summary>
+                                    <p data-noor="note" class="text-sub mt-1.5 leading-snug"></p>
+                                    <label class="flex items-center gap-2 mt-2"><span data-noor="opacity" class="shrink-0"></span><input id="noorPlanOpacity" type="range" min="0.15" max="1" step="0.05" class="flex-1" oninput="setNoorPlanOpacity(this.value)"></label>
+                                    <ol data-noor="zones" class="mt-2 space-y-1"></ol>
+                                </details>
+                            </div>
                             <div id="leafletMap" class="w-full h-full flex-1 z-10 min-h-[380px]"></div>
                             <div id="dashListView" class="hidden flex-1 overflow-y-auto p-5 pt-16 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start"></div>
                         </div>
@@ -4162,6 +4171,8 @@
                 if (authSignInCompleted || activeUser) return;
                 const data = res && res.ok ? await res.json().catch(() => null) : null;
                 if (authSignInCompleted || activeUser) return;
+                // Password-less demo profiles are shown only when the server enables them (ALLOW_DEMO_LOGIN).
+                document.getElementById('authQuickDemoBlock')?.classList.toggle('hidden', !data?.demoLoginEnabled);
                 if (data?.authenticated && data.user) {
                     activeUser = data.user;
                     await enterWorkspace(data.user.tenantId || 'tmg', data.user.role, data.user.email, data.user);
@@ -4769,6 +4780,139 @@
             }
         }
 
+        // ==========================================
+        // NOOR CITY (Capital Gardens) MASTERPLAN OVERLAY
+        // Source: NOOR geospatial handover (EPSG:4326). PROVISIONAL visual alignment of the
+        // developer's illustrative masterplan — not a cadastral survey. Shown on every map so
+        // bins can be planned on the real layout.
+        // ==========================================
+        const NOOR_PLAN = {
+            imageUrl: '/assets/noor/noor-masterplan.webp',
+            // Leaflet [lat, lng] image bounds from Noor_Overlay_Coordinates.json (source of truth)
+            bounds: [[30.086750000000006, 31.859083333333334], [30.144500000000008, 31.9125]],
+            mainEntrance: [30.09474089368494, 31.888916874259277],
+            // Indicative traced extent (Noor_Indicative_Boundary.geojson, converted to [lat, lng])
+            boundary: [[30.144229,31.868419],[30.142065,31.912223],[30.136622,31.910361],[30.130982,31.90864],[30.126291,31.907005],[30.122287,31.905968],[30.116826,31.905452],[30.106432,31.905297],[30.096327,31.905094],[30.08707,31.905116],[30.087554,31.899175],[30.088708,31.891281],[30.08997,31.884082],[30.09107,31.878229],[30.093813,31.878719],[30.098284,31.879985],[30.103599,31.881522],[30.109759,31.884306],[30.110131,31.881613],[30.111146,31.874601],[30.112103,31.86875],[30.11301,31.862945],[30.114685,31.861866],[30.118402,31.861003],[30.122253,31.859351],[30.123986,31.859988],[30.126392,31.862475],[30.128591,31.865288],[30.130636,31.86736],[30.132435,31.868599],[30.137247,31.868749],[30.140602,31.868446],[30.144229,31.868419]],
+            zones: [
+                ['Villa Zone', 'منطقة الفيلات', 'Zone villas'],
+                ['Building Zone', 'منطقة العمارات', 'Zone d\'immeubles'],
+                ['Commercial / Administrative', 'منطقة تجارية / إدارية', 'Commercial / Administratif'],
+                ['School', 'مدرسة', 'École'],
+                ['University', 'جامعة', 'Université'],
+                ['Sector Center', 'مركز خدمي للقطاع السكني', 'Centre de secteur'],
+                ['Mosque', 'مسجد', 'Mosquée'],
+                ['Church', 'كنيسة', 'Église'],
+                ['Entertainment', 'منطقة ترفيهية', 'Loisirs'],
+                ['Club', 'نادي', 'Club'],
+                ['Bus Station', 'محطة أتوبيس', 'Gare routière'],
+                ['Neighborhood Center', 'مركز خدمي للحي السكني', 'Centre de quartier'],
+                ['Sales Center', 'صالة العرض والمبيعات', 'Centre de vente'],
+                ['Commercial', 'منطقة تجارية', 'Commercial'],
+                ['Medical Center', 'مركز طبي', 'Centre médical'],
+                ['Landscape Shelterbelt', 'منطقة الحزام الأخضر', 'Ceinture verte']
+            ]
+        };
+        const noorPlanState = (() => {
+            try { return Object.assign({ visible: true, opacity: 0.9 }, JSON.parse(localStorage.getItem('parot_noor_plan') || '{}')); }
+            catch (e) { return { visible: true, opacity: 0.9 }; }
+        })();
+        const noorPlanLayers = []; // { map, group, image }
+
+        function noorPlanText(key) {
+            const t = {
+                title: { en: 'NOOR City — masterplan', ar: 'مدينة نور — المخطط العام', fr: 'Ville NOOR — plan directeur' },
+                note: { en: 'Planned development — indicative layout, not a surveyed boundary.', ar: 'مشروع مخطط — توزيع استرشادي وليس حدود مساحية معتمدة.', fr: 'Projet planifié — tracé indicatif, non cadastral.' },
+                entrance: { en: 'NOOR main entrance (est.)', ar: 'البوابة الرئيسية لنور (تقديري)', fr: 'Entrée principale NOOR (est.)' },
+                opacity: { en: 'Plan opacity', ar: 'شفافية المخطط', fr: 'Opacité du plan' },
+                shown: { en: 'NOOR masterplan shown on the map', ar: 'تم عرض مخطط مدينة نور على الخريطة', fr: 'Plan NOOR affiché sur la carte' },
+                hidden: { en: 'NOOR masterplan hidden', ar: 'تم إخفاء مخطط مدينة نور', fr: 'Plan NOOR masqué' }
+            }[key] || {};
+            return t[currentLang] || t.en || '';
+        }
+
+        function saveNoorPlanState() {
+            try { localStorage.setItem('parot_noor_plan', JSON.stringify({ visible: noorPlanState.visible, opacity: noorPlanState.opacity })); } catch (e) {}
+        }
+
+        function attachNoorPlan(mapInst) {
+            if (!mapInst || typeof L === 'undefined' || mapInst._noorPlan) return;
+            // Own pane between base tiles (200) and routes/markers (400+): bins and routes always stay on top.
+            const pane = mapInst.createPane('noorPlanPane');
+            pane.style.zIndex = 320;
+            pane.style.pointerEvents = 'none';
+            const group = L.layerGroup();
+            const image = L.imageOverlay(NOOR_PLAN.imageUrl, NOOR_PLAN.bounds, {
+                pane: 'noorPlanPane', opacity: noorPlanState.opacity, interactive: false,
+                attribution: 'NOOR masterplan &copy; TMG (illustrative, not to scale)'
+            }).addTo(group);
+            L.polygon(NOOR_PLAN.boundary, {
+                pane: 'noorPlanPane', interactive: false, fill: false,
+                color: '#D97706', weight: 2, opacity: 0.85, dashArray: '6 6'
+            }).addTo(group);
+            L.circleMarker(NOOR_PLAN.mainEntrance, {
+                pane: 'noorPlanPane', interactive: false, radius: 5, color: '#fff', weight: 2, fillColor: '#D97706', fillOpacity: 1
+            }).bindTooltip(noorPlanText('entrance'), { permanent: false, direction: 'top' }).addTo(group);
+            if (noorPlanState.visible) group.addTo(mapInst);
+            mapInst._noorPlan = { group, image };
+            noorPlanLayers.push({ map: mapInst, group, image });
+        }
+
+        function setNoorPlanVisible(visible, flyTo = false) {
+            noorPlanState.visible = !!visible;
+            saveNoorPlanState();
+            noorPlanLayers.forEach(({ map: m, group }) => {
+                if (noorPlanState.visible && !m.hasLayer(group)) group.addTo(m);
+                if (!noorPlanState.visible && m.hasLayer(group)) m.removeLayer(group);
+            });
+            syncNoorPlanUi();
+            if (noorPlanState.visible && flyTo && map) {
+                map.flyToBounds(NOOR_PLAN.bounds, { padding: [24, 24], maxZoom: 15, duration: 0.8 });
+            }
+        }
+
+        function toggleNoorPlan() {
+            // First click (or click while away from NOOR) brings the plan into view; a click while it
+            // is already in view hides it.
+            const inView = map && L.latLngBounds(NOOR_PLAN.bounds).intersects(map.getBounds());
+            if (noorPlanState.visible && inView) {
+                setNoorPlanVisible(false);
+                showToast(noorPlanText('hidden'), 'info');
+            } else {
+                setNoorPlanVisible(true, true);
+                showToast(noorPlanText('shown'), 'success');
+            }
+        }
+
+        function setNoorPlanOpacity(v) {
+            noorPlanState.opacity = Math.max(0.15, Math.min(1, Number(v) || 0.9));
+            saveNoorPlanState();
+            noorPlanLayers.forEach(({ image }) => image.setOpacity(noorPlanState.opacity));
+        }
+
+        function syncNoorPlanUi() {
+            const btn = document.getElementById('noorPlanToggleBtn');
+            if (btn) btn.classList.toggle('is-active', noorPlanState.visible);
+            const panel = document.getElementById('noorPlanLegend');
+            if (panel) {
+                panel.classList.toggle('hidden', !noorPlanState.visible);
+                const lang = currentLang === 'ar' ? 1 : (currentLang === 'fr' ? 2 : 0);
+                const title = panel.querySelector('[data-noor="title"]');
+                if (title) title.textContent = noorPlanText('title');
+                const note = panel.querySelector('[data-noor="note"]');
+                if (note) note.textContent = noorPlanText('note');
+                const op = panel.querySelector('[data-noor="opacity"]');
+                if (op) op.textContent = noorPlanText('opacity');
+                const slider = document.getElementById('noorPlanOpacity');
+                if (slider) slider.value = String(noorPlanState.opacity);
+                const list = panel.querySelector('[data-noor="zones"]');
+                if (list) {
+                    list.innerHTML = NOOR_PLAN.zones.map((z, i) =>
+                        `<li class="flex items-center gap-1.5"><span class="w-4 h-4 rounded-full bg-slate-600 text-white text-[9px] font-bold flex items-center justify-center shrink-0">${i + 1}</span><span>${escapeHtml(z[lang])}</span></li>`
+                    ).join('');
+                }
+            }
+        }
+
         function createSteadyMap(containerId, center, zoom = 14) {
             const c = Array.isArray(center) && center.length >= 2 ? center : [30.0955, 31.6480];
             const m = L.map(containerId, {
@@ -4785,6 +4929,7 @@
                 worldCopyJump: true,
                 tap: false
             });
+            attachNoorPlan(m);
             return m;
         }
 
@@ -4826,6 +4971,7 @@
             overviewFleetLayer = L.featureGroup().addTo(map);
             renderMapMarkers('all');
             renderOverviewFleetLayer();
+            syncNoorPlanUi();
         }
 
         function toggleOverviewFleetOverlay() {
@@ -6719,7 +6865,14 @@
             }).join('');
         }
 
+        let adminPrefsSyncedFor = null;
         async function pollLiveBackendSync(manual = false) {
+            // Tenant data needs a signed-in session; skip polling on the login screen.
+            if (!activeUser) return;
+            if (adminPrefsSyncedFor !== activeUser.email) {
+                adminPrefsSyncedFor = activeUser.email;
+                await syncAdminPrefsFromServer();
+            }
             const badge = document.getElementById('livePacketSyncBadge');
             try {
                 const res = await apiFetch('/api/df703/packets');
@@ -9030,6 +9183,7 @@
                 const k = el.getAttribute('data-i18n-placeholder');
                 if (I18N[currentLang]?.[k]) el.placeholder = I18N[currentLang][k];
             });
+            syncNoorPlanUi();
             document.querySelectorAll('input[type="range"].parot-slider').forEach(syncSliderVars);
             refreshMetricsAndLists();
             renderOverviewReporting();
@@ -9246,7 +9400,7 @@
                 navigator.serviceWorker.register('/sw.js').catch(() => {});
             }
 
-            syncAdminPrefsFromServer().then(() => pollLiveBackendSync());
+            pollLiveBackendSync();
             setInterval(pollLiveBackendSync, 3000);
         });
     </script>

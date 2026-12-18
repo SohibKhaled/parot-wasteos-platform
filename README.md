@@ -40,6 +40,22 @@ Enterprise IoT platform built with **Node.js backend** and **zero-pixelation Vec
 
 ---
 
+## Security settings (set these in production)
+
+| Variable | Purpose |
+|---|---|
+| `SESSION_SECRET` | Random string, at least 32 characters. Signs login sessions and encrypts stored integration secrets. Without it a random secret is kept in `data/`, and sessions reset if that folder is lost. |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Password (12+ characters) for `admin@tmg-madinaty.com` when the account is created or reset. |
+| `DEMO_SEED_PASSWORD` | Password (12+ characters) for the other seed accounts. |
+| `INGEST_TOKEN` | Bearer token for external gateways posting to `/api/df703/ingest` and `/api/telemetry`. Signed-in admins can always use them from the dashboard. |
+| `ALLOW_DEMO_LOGIN` | `true` enables the password-less demo profiles on the login screen. Keep it unset in production. |
+
+The seed accounts' old passwords were published in this repository and are revoked: any account still using one is reset at startup. If `BOOTSTRAP_ADMIN_PASSWORD` / `DEMO_SEED_PASSWORD` are not set, the new one-time passwords are printed once in the server log (lines starting with `[SECURITY]`).
+
+Without a session, the API only answers `/api/auth/*`, `/api/tenants`, `/api/devices/categories`, `/api/status` and a minimal `/api/health`. Only the app's own files are served: `README`, `package-lock.json`, `data/` and source are not. Internal PDFs need a signed-in user, and commercial proposals need a PAROT super admin.
+
+---
+
 ## Quick Start
 
 ```bash
