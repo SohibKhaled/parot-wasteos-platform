@@ -293,27 +293,33 @@ const DEFAULT_TENANTS = [
         color: '#D97706',
         sec: '#06B6D4',
         center: [30.1156, 31.8858],
-        zoom: 14,
+        zoom: 13,
         anchors: {
-            depot: [30.09474, 31.88892, 'NOOR Main Gate Fleet Depot'],
-            landfill: [30.1410, 31.9060, 'NOOR East Recycling Hub'],
+            depot: [30.0911, 31.8841, 'NOOR Fleet Yard (Main Gate)'],
+            landfill: [30.0890, 31.9250, 'East Cairo Transfer Station'],
             streets: [
-                [30.0985, 31.8865, 'NOOR Central Boulevard'], [30.1060, 31.8780, 'NOOR West Park Zone'],
-                [30.1145, 31.8920, 'NOOR Smart Downtown'], [30.1230, 31.8810, 'NOOR Residential Cluster A'],
-                [30.1295, 31.8965, 'NOOR Innovation Spine'], [30.1360, 31.8885, 'NOOR North Villas Gate']
+                [30.0956, 31.8890, 'Main Entrance Plaza'], [30.0968, 31.8907, 'Sales Center Boulevard'],
+                [30.0952, 31.8987, 'Medical Center Road'], [30.1187, 31.8880, 'Club House Axis'],
+                [30.1276, 31.8843, 'Central Park & Entertainment'], [30.1079, 31.8922, 'Mosque Square'],
+                [30.1127, 31.8923, 'Sector Center Spine'], [30.1171, 31.8740, 'Villa Zone West'],
+                [30.1301, 31.9043, 'Building Zone North-East'], [30.1217, 31.8987, 'Neighborhood Center East']
             ]
         },
         drivers: [
-            { id: 'nr-d1', name: 'Karim Mansour', truck: 'Truck #401 (Mercedes)', homeDepot: 'NOOR Main Gate Fleet Depot' },
-            { id: 'nr-d2', name: 'Youssef Adel', truck: 'Truck #402 (Isuzu)', homeDepot: 'NOOR Main Gate Fleet Depot' }
+            { id: 'nr-d1', name: 'Mahmoud Saeed', truck: 'Truck #401 (Actros)', homeDepot: 'NOOR Fleet Yard (Main Gate)' },
+            { id: 'nr-d2', name: 'Islam Farouk', truck: 'Truck #402 (Isuzu)', homeDepot: 'NOOR Fleet Yard (Main Gate)' }
         ],
         seedBins: [
-            { id: 401, code: 'NR-01', name: 'NR-01 • NOOR Central Boulevard', street: 'NOOR Central Boulevard', category: 'Smart Solar Compactor', lat: 30.0985, lng: 31.8865, fill: 88, heightCm: 14, temp: 29, angle: 1, battery: 96, voltageV: 3.59, rssi: -65, imei: '860761079948401', serial: '860761079948401', model: 'DF703 Pilot (Demo)', isLive: false },
-            { id: 402, code: 'NR-02', name: 'NR-02 • NOOR West Park Zone', street: 'NOOR West Park Zone', category: 'Smart Curb Bin 660L', lat: 30.1060, lng: 31.8780, fill: 74, heightCm: 31, temp: 28, angle: 0, battery: 92, voltageV: 3.56, rssi: -69, imei: '860761079948402', serial: '860761079948402', model: 'DF703 Pilot (Demo)', isLive: false },
-            { id: 403, code: 'NR-03', name: 'NR-03 • NOOR Smart Downtown', street: 'NOOR Smart Downtown', category: 'Underground Compactor 1100L', lat: 30.1145, lng: 31.8920, fill: 91, heightCm: 11, temp: 30, angle: 2, battery: 89, voltageV: 3.54, rssi: -67, imei: '860761079948403', serial: '860761079948403', model: 'DF703 Pilot (Demo)', isLive: false },
-            { id: 404, code: 'NR-04', name: 'NR-04 • NOOR Residential Cluster A', street: 'NOOR Residential Cluster A', category: 'Smart Curb Bin 660L', lat: 30.1230, lng: 31.8810, fill: 42, heightCm: 70, temp: 26, angle: 0, battery: 95, voltageV: 3.58, rssi: -64, imei: '860761079948404', serial: '860761079948404', model: 'DF703 Pilot (Demo)', isLive: false },
-            { id: 405, code: 'NR-05', name: 'NR-05 • NOOR Innovation Spine', street: 'NOOR Innovation Spine', category: 'Commercial Bin 1100L', lat: 30.1295, lng: 31.8965, fill: 63, heightCm: 44, temp: 27, angle: 1, battery: 85, voltageV: 3.52, rssi: -72, imei: '860761079948405', serial: '860761079948405', model: 'DF703 Pilot (Demo)', isLive: false },
-            { id: 406, code: 'NR-06', name: 'NR-06 • NOOR North Villas Gate', street: 'NOOR North Villas Gate', category: 'Smart Curb Bin 660L', lat: 30.1360, lng: 31.8885, fill: 79, heightCm: 25, temp: 28, angle: 3, battery: 90, voltageV: 3.55, rssi: -70, imei: '860761079948406', serial: '860761079948406', model: 'DF703 Pilot (Demo)', isLive: false }
+            { id: 401, code: 'NR-01', name: 'NR-01 • Main Entrance Plaza', street: 'Main Entrance Plaza', category: 'Commercial Bin 1100L', lat: 30.0956, lng: 31.8890, fill: 88, heightCm: 14, temp: 31, angle: 1, battery: 93, voltageV: 3.58, rssi: -66, imei: '860761079948401', serial: '860761079948401', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 402, code: 'NR-02', name: 'NR-02 • Sales Center', street: 'Sales Center Boulevard', category: 'Underground Compactor 1100L', lat: 30.0968, lng: 31.8907, fill: 54, heightCm: 55, temp: 27, angle: 0, battery: 96, voltageV: 3.60, rssi: -63, imei: '860761079948402', serial: '860761079948402', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 403, code: 'NR-03', name: 'NR-03 • Medical Center', street: 'Medical Center Road', category: 'Commercial Bin 1100L', lat: 30.0952, lng: 31.8987, fill: 71, heightCm: 35, temp: 28, angle: 2, battery: 88, voltageV: 3.55, rssi: -69, imei: '860761079948403', serial: '860761079948403', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 404, code: 'NR-04', name: 'NR-04 • Club House', street: 'Club House Axis', category: 'Smart Curb Bin 660L', lat: 30.1187, lng: 31.8880, fill: 93, heightCm: 8, temp: 30, angle: 1, battery: 85, voltageV: 3.53, rssi: -71, imei: '860761079948404', serial: '860761079948404', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 405, code: 'NR-05', name: 'NR-05 • Central Park', street: 'Central Park & Entertainment', category: 'Smart Curb Bin 240L', lat: 30.1276, lng: 31.8843, fill: 38, heightCm: 74, temp: 26, angle: 0, battery: 97, voltageV: 3.61, rssi: -72, imei: '860761079948405', serial: '860761079948405', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 406, code: 'NR-06', name: 'NR-06 • Mosque Square', street: 'Mosque Square', category: 'Smart Curb Bin 660L', lat: 30.1079, lng: 31.8922, fill: 82, heightCm: 22, temp: 62, angle: 3, battery: 80, voltageV: 3.50, rssi: -68, imei: '860761079948406', serial: '860761079948406', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 407, code: 'NR-07', name: 'NR-07 • Sector Center', street: 'Sector Center Spine', category: 'Underground Compactor 1100L', lat: 30.1127, lng: 31.8923, fill: 66, heightCm: 41, temp: 27, angle: 0, battery: 91, voltageV: 3.57, rssi: -65, imei: '860761079948407', serial: '860761079948407', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 408, code: 'NR-08', name: 'NR-08 • Villa Zone West', street: 'Villa Zone West', category: 'Smart Curb Bin 240L', lat: 30.1171, lng: 31.8740, fill: 24, heightCm: 91, temp: 25, angle: 0, battery: 98, voltageV: 3.62, rssi: -74, imei: '860761079948408', serial: '860761079948408', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 409, code: 'NR-09', name: 'NR-09 • Building Zone NE', street: 'Building Zone North-East', category: 'Smart Curb Bin 660L', lat: 30.1301, lng: 31.9043, fill: 77, heightCm: 28, temp: 29, angle: 46, battery: 70, voltageV: 3.45, rssi: -78, imei: '860761079948409', serial: '860761079948409', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 410, code: 'NR-10', name: 'NR-10 • Neighborhood Center East', street: 'Neighborhood Center East', category: 'Commercial Bin 1100L', lat: 30.1217, lng: 31.8987, fill: 59, heightCm: 49, temp: 28, angle: 1, battery: 90, voltageV: 3.56, rssi: -70, imei: '860761079948410', serial: '860761079948410', model: 'DF703 Pilot (Demo)', isLive: false }
         ]
     }
 ];

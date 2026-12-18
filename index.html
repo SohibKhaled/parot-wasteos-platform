@@ -1867,7 +1867,8 @@
                                     <summary class="cursor-pointer font-bold text-xs flex items-center gap-1.5"><i class="fa-solid fa-city text-[#D97706]"></i><span data-noor="title">NOOR City — masterplan</span></summary>
                                     <p data-noor="note" class="text-sub mt-1.5 leading-snug"></p>
                                     <label class="flex items-center gap-2 mt-2"><span data-noor="opacity" class="shrink-0"></span><input id="noorPlanOpacity" type="range" min="0.15" max="1" step="0.05" class="flex-1" oninput="setNoorPlanOpacity(this.value)"></label>
-                                    <ol data-noor="zones" class="mt-2 space-y-1"></ol>
+                                    <!-- Zone key hidden: the masterplan image no longer carries zone numbers. Remove "hidden" to show it again. -->
+                                    <ol data-noor="zones" class="hidden mt-2 space-y-1"></ol>
                                 </details>
                             </div>
                             <div id="leafletMap" class="w-full h-full flex-1 z-10 min-h-[380px]"></div>
@@ -1894,7 +1895,7 @@
                                         <div class="soft-well p-2.5"><div class="text-[11px] text-dim" data-i18n="insp_sig">Signal / Batt</div><div id="inspSig" class="font-bold text-sm text-main mt-0.5">Strong &bull; 92%</div></div>
                                     </div>
                                     <!-- Plain-Language Why This Status Card -->
-                                    <div class="soft-well p-3 border border-hair text-[11.5px] leading-relaxed">
+                                    <div id="inspWhyCard" class="soft-well p-3 border border-hair text-[11.5px] leading-relaxed">
                                         <div class="font-bold text-main mb-0.5 flex items-center gap-1.5"><i class="fa-solid fa-circle-info text-[#06B6D4]"></i><span data-i18n="insp_why">Why &amp; What To Do</span></div>
                                         <p id="inspWhyText" class="text-sub">Waiting for bin selection...</p>
                                     </div>
@@ -4305,6 +4306,7 @@
                 activeDriver = DRIVERS.find(d => d.id === preferredDrvId) || DRIVERS[0];
                 if (Array.isArray(data.bins)) {
                     bins = data.bins.map(b => ({ ...b, zone: currentTenant, city: currentTenant }));
+                    binsFromServerTenant = currentTenant;
                 }
                 if (Array.isArray(data.schedules)) schedules = data.schedules;
                 if (Array.isArray(data.pendingDevices)) pendingDevices = data.pendingDevices;
@@ -4696,6 +4698,10 @@
         }
         // DF703 reports battery voltage only; show smoothed voltage + state instead of a fake %.
         const BATTERY_STATE_LABEL = { good: 'Good', low: 'Low', critical: 'Replace', unknown: '--' };
+        // Demo display switch: true hides the battery voltage, the heartbeat timer and the
+        // "Why & What To Do" card in Bin Details. Set to false to bring them back.
+        const INSPECTOR_COMPACT = true;
+
         function batteryText(b) {
             if (!b.batteryState) return `${b.battery}%`;
             return `${BATTERY_STATE_LABEL[b.batteryState] || b.batteryState} (${b.voltageV ?? '--'}V)`;
@@ -5074,6 +5080,20 @@
                 m.addTo(markersLayer);
             });
             renderDashListView(list);
+            autoFitOverviewToSensors();
+        }
+
+        // Open the overview map on the tenant's sensors instead of the default city center.
+        // Runs once per tenant, so it never fights the user's own panning afterwards.
+        let overviewFittedTenant = null;
+        var binsFromServerTenant = null; // set once real bins for the tenant arrive from the server
+        function autoFitOverviewToSensors() {
+            if (!map || !markersLayer || overviewFittedTenant === currentTenant || binsFromServerTenant !== currentTenant) return;
+            const layers = markersLayer.getLayers();
+            if (!layers.length) return;
+            overviewFittedTenant = currentTenant;
+            if (layers.length === 1) map.setView(layers[0].getLatLng(), 16, { animate: false });
+            else map.fitBounds(markersLayer.getBounds(), { padding: [44, 44], maxZoom: 16, animate: false });
         }
 
         function renderDashListView(list) {
@@ -5115,7 +5135,11 @@
             const sig = signalQualityLabel(b.rssi);
             const sigLabel = isAr ? (sig.label === 'Strong' ? 'قوية' : sig.label === 'Good' ? 'جيدة' : 'مقبولة') : sig.label;
             const hbInfo = formatHeartbeatStatus(b, isAr);
-            document.getElementById('inspSig').innerText = `${sigLabel} • ${batteryText(b)} (${hbInfo.short})`;
+            const battLabel = b.batteryState ? (BATTERY_STATE_LABEL[b.batteryState] || b.batteryState) : `${b.battery}%`;
+            document.getElementById('inspSig').innerText = INSPECTOR_COMPACT
+                ? `${sigLabel} • ${battLabel}`
+                : `${sigLabel} • ${batteryText(b)} (${hbInfo.short})`;
+            document.getElementById('inspWhyCard')?.classList.toggle('hidden', INSPECTOR_COMPACT);
 
             const badge = document.getElementById('inspStatusBadge');
             const whyEl = document.getElementById('inspWhyText');
