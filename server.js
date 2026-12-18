@@ -282,6 +282,39 @@ const DEFAULT_TENANTS = [
             { id: 205, code: 'KF-05', name: 'KF-05 • East Promenade', street: 'East Promenade', category: 'Commercial Bin 1100L', lat: 24.7520, lng: 46.6530, fill: 58, heightCm: 50, temp: 29, angle: 1, battery: 83, voltageV: 3.52, rssi: -73, imei: '860761079948305', serial: '860761079948305', model: 'DF703 Pilot (Demo)', isLive: false },
             { id: 206, code: 'KF-06', name: 'KF-06 • Conference Center Way', street: 'Conference Center Way', category: 'Smart Curb Bin 660L', lat: 24.7715, lng: 46.6495, fill: 82, heightCm: 22, temp: 31, angle: 41, battery: 69, voltageV: 3.44, rssi: -76, imei: '860761079948306', serial: '860761079948306', model: 'DF703 Pilot (Demo)', isLive: false }
         ]
+    },
+    {
+        id: 'noor',
+        title: 'NOOR City — Smart Waste',
+        shortName: 'NOOR • Capital Gardens',
+        sub: 'NOOR City Masterplan',
+        city: 'Capital Gardens',
+        hardwareMode: 'demo',
+        color: '#D97706',
+        sec: '#06B6D4',
+        center: [30.1156, 31.8858],
+        zoom: 14,
+        anchors: {
+            depot: [30.09474, 31.88892, 'NOOR Main Gate Fleet Depot'],
+            landfill: [30.1410, 31.9060, 'NOOR East Recycling Hub'],
+            streets: [
+                [30.0985, 31.8865, 'NOOR Central Boulevard'], [30.1060, 31.8780, 'NOOR West Park Zone'],
+                [30.1145, 31.8920, 'NOOR Smart Downtown'], [30.1230, 31.8810, 'NOOR Residential Cluster A'],
+                [30.1295, 31.8965, 'NOOR Innovation Spine'], [30.1360, 31.8885, 'NOOR North Villas Gate']
+            ]
+        },
+        drivers: [
+            { id: 'nr-d1', name: 'Karim Mansour', truck: 'Truck #401 (Mercedes)', homeDepot: 'NOOR Main Gate Fleet Depot' },
+            { id: 'nr-d2', name: 'Youssef Adel', truck: 'Truck #402 (Isuzu)', homeDepot: 'NOOR Main Gate Fleet Depot' }
+        ],
+        seedBins: [
+            { id: 401, code: 'NR-01', name: 'NR-01 • NOOR Central Boulevard', street: 'NOOR Central Boulevard', category: 'Smart Solar Compactor', lat: 30.0985, lng: 31.8865, fill: 88, heightCm: 14, temp: 29, angle: 1, battery: 96, voltageV: 3.59, rssi: -65, imei: '860761079948401', serial: '860761079948401', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 402, code: 'NR-02', name: 'NR-02 • NOOR West Park Zone', street: 'NOOR West Park Zone', category: 'Smart Curb Bin 660L', lat: 30.1060, lng: 31.8780, fill: 74, heightCm: 31, temp: 28, angle: 0, battery: 92, voltageV: 3.56, rssi: -69, imei: '860761079948402', serial: '860761079948402', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 403, code: 'NR-03', name: 'NR-03 • NOOR Smart Downtown', street: 'NOOR Smart Downtown', category: 'Underground Compactor 1100L', lat: 30.1145, lng: 31.8920, fill: 91, heightCm: 11, temp: 30, angle: 2, battery: 89, voltageV: 3.54, rssi: -67, imei: '860761079948403', serial: '860761079948403', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 404, code: 'NR-04', name: 'NR-04 • NOOR Residential Cluster A', street: 'NOOR Residential Cluster A', category: 'Smart Curb Bin 660L', lat: 30.1230, lng: 31.8810, fill: 42, heightCm: 70, temp: 26, angle: 0, battery: 95, voltageV: 3.58, rssi: -64, imei: '860761079948404', serial: '860761079948404', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 405, code: 'NR-05', name: 'NR-05 • NOOR Innovation Spine', street: 'NOOR Innovation Spine', category: 'Commercial Bin 1100L', lat: 30.1295, lng: 31.8965, fill: 63, heightCm: 44, temp: 27, angle: 1, battery: 85, voltageV: 3.52, rssi: -72, imei: '860761079948405', serial: '860761079948405', model: 'DF703 Pilot (Demo)', isLive: false },
+            { id: 406, code: 'NR-06', name: 'NR-06 • NOOR North Villas Gate', street: 'NOOR North Villas Gate', category: 'Smart Curb Bin 660L', lat: 30.1360, lng: 31.8885, fill: 79, heightCm: 25, temp: 28, angle: 3, battery: 90, voltageV: 3.55, rssi: -70, imei: '860761079948406', serial: '860761079948406', model: 'DF703 Pilot (Demo)', isLive: false }
+        ]
     }
 ];
 
@@ -913,7 +946,8 @@ const REVOKED_SEED_PASSWORDS = {
     'admin@palmhills.demo': 'PalmAdmin#2026',
     'driver201@palmhills.demo': 'PalmDriver#2026',
     'admin@kafd.demo': 'KafdAdmin#2026',
-    'client@swm-ops.com': 'SwmClient#2026'
+    'client@swm-ops.com': 'SwmClient#2026',
+    'noor@tmg-noor.com': 'NoorAdmin#2026'
 };
 const seedPasswordNotices = [];
 
@@ -1431,6 +1465,20 @@ function loadUsersStore() {
             passwordHash: seedPasswordHash('client@swm-ops.com'),
             role: 'Admin',
             tenantId: 'swm_client',
+            canSwitchTenants: false,
+            status: 'approved',
+            permissions: [...ALL_PERMISSIONS],
+            createdAt: now,
+            approvedAt: now,
+            approvedBy: 'system-bootstrap'
+        },
+        {
+            id: 'u-noor-admin',
+            name: 'NOOR City Admin',
+            email: 'noor@tmg-noor.com',
+            passwordHash: seedPasswordHash('noor@tmg-noor.com'),
+            role: 'Admin',
+            tenantId: 'noor',
             canSwitchTenants: false,
             status: 'approved',
             permissions: [...ALL_PERMISSIONS],
@@ -4044,11 +4092,14 @@ const server = http.createServer(async (req, res) => {
                 targetEmail = 'admin@kafd.demo';
             } else if (reqTenant === 'swm_client' || roleReq === 'Client Admin') {
                 targetEmail = 'client@swm-ops.com';
+            } else if (reqTenant === 'noor' || roleReq === 'NOOR Admin') {
+                targetEmail = 'noor@tmg-noor.com';
             } else {
                 const demoEmailMap = {
                     'Super Admin': 'admin@tmg-madinaty.com',
                     Admin: 'ops.admin@tmg-madinaty.com',
                     'Client Admin': 'client@swm-ops.com',
+                    'NOOR Admin': 'noor@tmg-noor.com',
                     Supervisor: 'ops@tmg-madinaty.com',
                     Driver: 'driver101@tmg-madinaty.com',
                     Auditor: 'audit@tmg-madinaty.com'

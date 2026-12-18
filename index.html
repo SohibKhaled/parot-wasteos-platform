@@ -1049,6 +1049,7 @@
                             <label for="loginTenantSelect" class="block text-xs font-semibold text-sub mb-1.5" data-i18n="lbl_workspace">Compound / Tenant</label>
                             <select id="loginTenantSelect" name="workspace" class="apple-input w-full px-3 py-2 text-xs font-semibold">
                                 <option value="tmg" selected>TMG — Madinaty (Live)</option>
+                                <option value="noor">NOOR City — Capital Gardens</option>
                                 <option value="swm_client">SWM — Enterprise Client (No TMG)</option>
                                 <option value="palm_hills">Palm Hills — New Cairo</option>
                                 <option value="kafd">KAFD — Riyadh</option>
@@ -1059,6 +1060,7 @@
                             <select id="loginRoleSelect" name="role" onchange="applyPreLoginRoleSelection()" class="apple-input w-full px-3 py-2 text-xs font-semibold">
                                 <option value="Super Admin" selected>Super Admin (All + Security/SLA/API)</option>
                                 <option value="Admin">Admin (Ops + Email &amp; WhatsApp)</option>
+                                <option value="NOOR Admin">NOOR City Admin (Isolated — NOOR Only)</option>
                                 <option value="Client Admin">Client Admin (Isolated — No TMG)</option>
                                 <option value="Supervisor">Operations Supervisor</option>
                                 <option value="Driver">Driver (Mobile GPS)</option>
@@ -3704,6 +3706,8 @@
     <script>
         let TENANTS = {
             tmg: { id: 'tmg', title: 'Smart Waste Solution — TMG', shortName: 'TMG • Madinaty', sub: 'Madinaty Compound', hardwareMode: 'live', color: '#D97706', sec: '#EC4899', center: [30.0955, 31.6480] },
+            noor: { id: 'noor', title: 'NOOR City — Smart Waste', shortName: 'NOOR • Capital Gardens', sub: 'NOOR City Masterplan', hardwareMode: 'demo', color: '#D97706', sec: '#06B6D4', center: [30.1156, 31.8858] },
+            swm_client: { id: 'swm_client', title: 'SWM — Enterprise Client', shortName: 'SWM • Client Ops', sub: 'Isolated Client Workspace', hardwareMode: 'demo', color: '#06B6D4', sec: '#10B981', center: [30.0444, 31.2357] },
             palm_hills: { id: 'palm_hills', title: 'Palm Hills — Smart Waste', shortName: 'Palm Hills • New Cairo', sub: '5th Settlement Compound', hardwareMode: 'demo', color: '#10B981', sec: '#06B6D4', center: [30.0255, 31.4910] },
             kafd: { id: 'kafd', title: 'KAFD — Smart District', shortName: 'KAFD • Riyadh', sub: 'Financial District Ops', hardwareMode: 'demo', color: '#3B82F6', sec: '#8B5CF6', center: [24.7640, 46.6420] }
         };
@@ -4089,6 +4093,7 @@
         function updateLoginBrandIdentity(tenant) {
             const brands = {
                 tmg: { code: 'TMG', subCode: 'MADINATY', stroke: '#D97706', fill: '#FBBF24', titleHtml: 'Smart Waste Solution — <span class="text-amber-500">TMG</span>', titlePlain: 'Smart Waste Solution — TMG', sub: 'Talaat Moustafa Group • Madinaty Smart City Operations', badge: 'SMART WASTE SOLUTION • TMG MADINATY' },
+                noor: { code: 'NOOR', subCode: 'CAPITAL GARDENS', stroke: '#D97706', fill: '#FBBF24', titleHtml: 'NOOR City — <span class="text-amber-500">Smart Waste</span>', titlePlain: 'NOOR City — Smart Waste', sub: 'NOOR City • Capital Gardens Masterplan Operations', badge: 'NOOR CITY • SMART WASTE PORTAL' },
                 swm_client: { code: 'SWM', subCode: 'CLIENT OPS', stroke: '#06B6D4', fill: '#22D3EE', titleHtml: 'Smart Waste Management — <span class="text-[#06B6D4]">SWM</span>', titlePlain: 'SWM — Enterprise Client', sub: 'Isolated Enterprise Client Smart Waste Operations', badge: 'SWM • ENTERPRISE CLIENT PORTAL' },
                 palm_hills: { code: 'PH', subCode: 'NEW CAIRO', stroke: '#10B981', fill: '#34D399', titleHtml: 'Palm Hills — <span class="text-emerald-500">Smart Waste</span>', titlePlain: 'Palm Hills — Smart Waste', sub: '5th Settlement Smart Waste Operations', badge: 'PALM HILLS • SMART WASTE' },
                 kafd: { code: 'KAFD', subCode: 'RIYADH', stroke: '#3B82F6', fill: '#60A5FA', titleHtml: 'KAFD — <span class="text-blue-500">Smart District</span>', titlePlain: 'KAFD — Smart District', sub: 'King Abdullah Financial District Operations', badge: 'KAFD • SMART DISTRICT' }
@@ -4210,6 +4215,12 @@
                     email: 'client@swm-ops.com',
                     pass: 'SwmClient#2026',
                     hint: '<i class="fa-solid fa-building-lock text-[#06B6D4] me-1"></i>Isolated Client Admin — <b>cannot see TMG</b> or any other client workspace.'
+                },
+                'NOOR Admin': {
+                    tenant: 'noor',
+                    email: 'noor@tmg-noor.com',
+                    pass: 'NoorAdmin#2026',
+                    hint: '<i class="fa-solid fa-city text-amber-500 me-1"></i>Isolated NOOR City Admin — <b>NOOR workspace only</b> (cannot see TMG or SWM).'
                 },
                 'Supervisor': {
                     email: 'ops@tmg-madinaty.com',
@@ -4479,6 +4490,7 @@
             const meta = TENANTS[t] || TENANTS.tmg || Object.values(TENANTS)[0];
             const brandBadges = {
                 tmg: { code: 'TMG', stroke: '#D97706', fill: '#FBBF24' },
+                noor: { code: 'NOOR', stroke: '#D97706', fill: '#FBBF24' },
                 swm_client: { code: 'SWM', stroke: '#06B6D4', fill: '#22D3EE' },
                 palm_hills: { code: 'PH', stroke: '#10B981', fill: '#34D399' },
                 kafd: { code: 'KAFD', stroke: '#3B82F6', fill: '#60A5FA' }
