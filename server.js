@@ -942,8 +942,10 @@ function verifyPassword(plain, storedHash) {
 // New seeds get BOOTSTRAP_ADMIN_PASSWORD (super admin) or DEMO_SEED_PASSWORD (other accounts)
 // from the environment (min 12 chars), or a random one-time password printed once to the log.
 // ---------------------------------------------------------------------------
-const SUPER_ADMIN_SEED_EMAIL = 'admin@tmg-madinaty.com';
+const SUPER_ADMIN_SEED_EMAIL = 'superadmin@starlinkis.com';
 const REVOKED_SEED_PASSWORDS = {
+    'superadmin@starlinkis.com': 'StarLinkSuper#2026',
+    'superadmin@parotcorp.com': 'ParotSuper#2026',
     'admin@tmg-madinaty.com': 'TmgAdmin#2026',
     'ops.admin@tmg-madinaty.com': 'TmgOpsAdmin#2026',
     'ops@tmg-madinaty.com': 'TmgOps#2026',
@@ -958,7 +960,8 @@ const REVOKED_SEED_PASSWORDS = {
 const seedPasswordNotices = [];
 
 function pickSeedPassword(email) {
-    const fromEnv = email === SUPER_ADMIN_SEED_EMAIL ? process.env.BOOTSTRAP_ADMIN_PASSWORD : process.env.DEMO_SEED_PASSWORD;
+    const isBootSuper = email === SUPER_ADMIN_SEED_EMAIL || email === 'superadmin@parotcorp.com';
+    const fromEnv = isBootSuper ? process.env.BOOTSTRAP_ADMIN_PASSWORD : process.env.DEMO_SEED_PASSWORD;
     if (fromEnv && fromEnv.length >= 12) return fromEnv;
     const preset = REVOKED_SEED_PASSWORDS[String(email || '').toLowerCase()];
     if (preset) return preset;
@@ -1389,13 +1392,42 @@ function loadUsersStore() {
     const now = new Date().toISOString();
     const defaultUsers = [
         {
+            id: 'u-starlink-super-admin',
+            name: 'StarLink Super Admin',
+            email: 'superadmin@starlinkis.com',
+            passwordHash: seedPasswordHash('superadmin@starlinkis.com'),
+            role: 'Admin',
+            tenantId: 'tmg',
+            canSwitchTenants: true,
+            status: 'approved',
+            permissions: [...ALL_PERMISSIONS],
+            createdAt: now,
+            approvedAt: now,
+            approvedBy: 'system-bootstrap'
+        },
+        {
+            id: 'u-parot-super-admin',
+            name: 'PAROT Super Admin',
+            email: 'superadmin@parotcorp.com',
+            passwordHash: seedPasswordHash('superadmin@parotcorp.com'),
+            role: 'Admin',
+            tenantId: 'tmg',
+            canSwitchTenants: true,
+            status: 'approved',
+            permissions: [...ALL_PERMISSIONS],
+            createdAt: now,
+            approvedAt: now,
+            approvedBy: 'system-bootstrap'
+        },
+        {
             id: 'u-admin-1',
-            name: 'Platform Super Admin',
+            name: 'TMG Admin',
             email: 'admin@tmg-madinaty.com',
             passwordHash: seedPasswordHash('admin@tmg-madinaty.com'),
             role: 'Admin',
             tenantId: 'tmg',
-            canSwitchTenants: true,
+            allowedTenants: ['tmg', 'noor'],
+            canSwitchTenants: false,
             status: 'approved',
             permissions: [...ALL_PERMISSIONS],
             createdAt: now,
@@ -1536,22 +1568,64 @@ function loadUsersStore() {
         if (fs.existsSync(USERS_FILE)) {
             const loaded = JSON.parse(fs.readFileSync(USERS_FILE, 'utf8'));
             if (Array.isArray(loaded) && loaded.length) {
-                usersStore = loaded.map(u => ({
-                    ...u,
-                    tenantId: u.tenantId || 'tmg',
-                    allowedTenants: (u.email || '').toLowerCase() === 'client@swm-ops.com'
-                        ? [...new Set(['swm_client', 'noor', ...(Array.isArray(u.allowedTenants) ? u.allowedTenants : [])])]
-                        : (Array.isArray(u.allowedTenants) ? u.allowedTenants : undefined),
-                    canSwitchTenants: u.canSwitchTenants ?? (u.email === 'admin@tmg-madinaty.com'),
-                    assignedDriverId: u.assignedDriverId || (u.role === 'Driver' ? 'd1' : null)
-                }));
+                let migrated = false;
+                usersStore = loaded.map(u => {
+                    const emailLow = (u.email || '').toLowerCase();
+                    if (emailLow === 'admin@tmg-madinaty.com') {
+                        const nextAllowed = [...new Set(['tmg', 'noor', ...(Array.isArray(u.allowedTenants) ? u.allowedTenants : [])])];
+                        if (u.canSwitchTenants !== false || u.name === 'Platform Super Admin' || JSON.stringify(u.allowedTenants) !== JSON.stringify(nextAllowed)) {
+                            migrated = true;
+                        }
+                        return {
+                            ...u,
+                            name: u.name === 'Platform Super Admin' ? 'TMG Admin' : (u.name || 'TMG Admin'),
+                            tenantId: u.tenantId || 'tmg',
+                            allowedTenants: nextAllowed,
+                            canSwitchTenants: false,
+                            assignedDriverId: u.assignedDriverId || null
+                        };
+                    }
+                    if (emailLow === 'client@swm-ops.com') {
+                        const nextAllowed = [...new Set(['swm_client', 'noor', ...(Array.isArray(u.allowedTenants) ? u.allowedTenants : [])])];
+                        if (u.canSwitchTenants !== false || JSON.stringify(u.allowedTenants) !== JSON.stringify(nextAllowed)) {
+                            migrated = true;
+                        }
+                        return {
+                            ...u,
+                            tenantId: u.tenantId || 'swm_client',
+                            allowedTenants: nextAllowed,
+                            canSwitchTenants: false,
+                            assignedDriverId: u.assignedDriverId || null
+                        };
+                    }
+                    if (emailLow === 'superadmin@starlinkis.com' || emailLow === 'superadmin@parotcorp.com') {
+                        if (u.canSwitchTenants !== true || u.role !== 'Admin') migrated = true;
+                        return {
+                            ...u,
+                            role: 'Admin',
+                            tenantId: u.tenantId || 'tmg',
+                            canSwitchTenants: true,
+                            permissions: [...ALL_PERMISSIONS],
+                            assignedDriverId: u.assignedDriverId || null
+                        };
+                    }
+                    return {
+                        ...u,
+                        tenantId: u.tenantId || 'tmg',
+                        allowedTenants: Array.isArray(u.allowedTenants) ? u.allowedTenants : undefined,
+                        canSwitchTenants: Boolean(u.canSwitchTenants),
+                        assignedDriverId: u.assignedDriverId || (u.role === 'Driver' ? 'd1' : null)
+                    };
+                });
                 const addedEmails = new Set();
                 defaultUsers.forEach(def => {
                     if (!usersStore.some(u => u.email.toLowerCase() === def.email.toLowerCase())) {
                         usersStore.push(def);
                         addedEmails.add(def.email);
+                        migrated = true;
                     }
                 });
+                if (migrated) saveUsersStore();
                 // Drop one-time passwords generated for seeds that already exist (they were never stored).
                 const keep = seedPasswordNotices.filter(n => addedEmails.has(n.email));
                 seedPasswordNotices.length = 0;
@@ -4145,8 +4219,8 @@ const server = http.createServer(async (req, res) => {
                 targetEmail = 'noor@tmg-noor.com';
             } else {
                 const demoEmailMap = {
-                    'Super Admin': 'admin@tmg-madinaty.com',
-                    Admin: 'ops.admin@tmg-madinaty.com',
+                    'Super Admin': 'superadmin@starlinkis.com',
+                    Admin: 'admin@tmg-madinaty.com',
                     'Client Admin': 'client@swm-ops.com',
                     'NOOR Admin': 'noor@tmg-noor.com',
                     Supervisor: 'ops@tmg-madinaty.com',
