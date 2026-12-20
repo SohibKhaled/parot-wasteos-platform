@@ -3716,7 +3716,24 @@ function runOfflineDetectionSweep() {
         const ts = ensureTenantState(t.id);
         let dirty = false;
         for (const b of (ts.bins || [])) {
-            if (!b.isLive && t.hardwareMode !== 'live') continue;
+            if (!b.isLive) {
+                // Demo bins have no real sensor: keep them online by rolling their heartbeat forward.
+                // An admin "expire test" (simulatedOffline) is left alone until the next pulse.
+                if (b.simulatedOffline) continue;
+                const hb = Number(b.heartbeatIntervalMinutes) || Number(b.offlineMinutes) || 30;
+                const dl = Date.parse(b.nextPulseDeadlineAt || '') || 0;
+                if (b.offline || now >= dl) {
+                    const nowIso = new Date(now).toISOString();
+                    b.lastSeenAt = nowIso;
+                    b.lastPulseAt = nowIso;
+                    b.nextPulseDeadlineAt = new Date(now + hb * 60000).toISOString();
+                    const wasOffline = Boolean(b.offline);
+                    b.offline = false;
+                    if (wasOffline) evaluateAlarmsForBin(t.id, b);
+                    dirty = true;
+                }
+                continue;
+            }
             const lastPulseStr = b.lastPulseAt || b.lastSeenAt;
             if (!lastPulseStr) continue;
             const hbMin = Number(b.heartbeatIntervalMinutes) || Number(b.offlineMinutes) || 1440;
@@ -4446,8 +4463,10 @@ const server = http.createServer(async (req, res) => {
                 bin.lastPulseAt = nowIso;
                 bin.nextPulseDeadlineAt = new Date(Date.now() + hbMin * 60000).toISOString();
                 bin.offline = false;
+                delete bin.simulatedOffline;
                 evaluateAlarmsForBin(tenantId, bin);
             } else if (body.action === 'expire_test') {
+                if (!bin.isLive) bin.simulatedOffline = true;
                 const expiredMs = Date.now() - (hbMin * 60000 + 60000);
                 bin.lastSeenAt = new Date(expiredMs).toISOString();
                 bin.lastPulseAt = bin.lastSeenAt;

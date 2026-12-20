@@ -5757,7 +5757,10 @@
             const deadlineMs = b.nextPulseDeadlineAt
                 ? Date.parse(b.nextPulseDeadlineAt)
                 : (b.lastSeenAt ? Date.parse(b.lastSeenAt) + hbMin * 60000 : Date.now() + hbMin * 60000);
-            const remMs = deadlineMs - Date.now();
+            let remMs = deadlineMs - Date.now();
+            // Demo bins have no real sensor; the server rolls their heartbeat forward, so between
+            // refreshes count down to the next cycle instead of showing them offline.
+            if (!b.isLive && !b.offline && remMs <= 0) remMs = hbMin * 60000 - ((-remMs) % (hbMin * 60000));
             const isOff = Boolean(b.offline) || remMs <= 0;
             if (isOff) {
                 return {
