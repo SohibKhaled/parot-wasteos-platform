@@ -2039,6 +2039,7 @@ function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
         approvedBin.lastPulseAt = entry.receivedAt;
         approvedBin.nextPulseDeadlineAt = new Date(Date.parse(entry.receivedAt) + hbMin * 60000).toISOString();
         approvedBin.offline = false;
+        approvedBin.hasTelemetry = true;
         if (typeof parsed.heightCm === 'number' && approvedBin.heightCm > 0 && parsed.reportType !== '03' && parsed.heightValid !== false && parsed.heightMm < NO_ECHO_MIN_MM) {
             const catFill = Math.max(0, Math.min(100, Math.round((1 - (parsed.heightCm / approvedBin.heightCm)) * 100)));
             approvedBin.fill = catFill;
@@ -3710,13 +3711,22 @@ function evaluateAlarmsForBin(tenantId, bin) {
     return changed;
 }
 
+/** A bin with no real sensor behind it: marked demo, or never received a DF703 packet. */
+function isDemoBin(b) {
+    return !b.isLive || !(b.hasTelemetry || deviceState.has(String(b.imei || '')));
+}
+
 function runOfflineDetectionSweep() {
     const now = Date.now();
     for (const t of tenantsStore) {
         const ts = ensureTenantState(t.id);
         let dirty = false;
         for (const b of (ts.bins || [])) {
-            if (!b.isLive) {
+            if (b.isLive && !b.hasTelemetry && deviceState.has(String(b.imei || ''))) {
+                b.hasTelemetry = true;
+                dirty = true;
+            }
+            if (isDemoBin(b)) {
                 // Demo bins have no real sensor: keep them online by rolling their heartbeat forward.
                 // An admin "expire test" (simulatedOffline) is left alone until the next pulse.
                 if (b.simulatedOffline) continue;
@@ -6327,6 +6337,7 @@ function restoreSavedWhatsAppSessions() {
 restoreSavedWhatsAppSessions();
 
 // Automatic Local Backup Scheduler, Offline Detection (30s) & Auto-Route Scheduler (60s)
+setTimeout(runOfflineDetectionSweep, 3000);
 setInterval(runOfflineDetectionSweep, 30 * 1000);
 setInterval(() => {
     runAutoSchedulerTick().catch(() => {});

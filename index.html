@@ -5760,7 +5760,8 @@
             let remMs = deadlineMs - Date.now();
             // Demo bins have no real sensor; the server rolls their heartbeat forward, so between
             // refreshes count down to the next cycle instead of showing them offline.
-            if (!b.isLive && !b.offline && remMs <= 0) remMs = hbMin * 60000 - ((-remMs) % (hbMin * 60000));
+            const isDemo = !b.isLive || !b.hasTelemetry;
+            if (isDemo && !b.offline && remMs <= 0) remMs = hbMin * 60000 - ((-remMs) % (hbMin * 60000));
             const isOff = Boolean(b.offline) || remMs <= 0;
             if (isOff) {
                 return {
@@ -5801,9 +5802,8 @@
                 const sig = signalQualityLabel(b.rssi);
                 const pos = isBinTilted(b) ? '<span class="text-[#A78BFA] font-bold">Tilted</span>' : 'Upright';
                 const hb = formatHeartbeatStatus(b);
-                const srcBadge = b.isLive
-                    ? `<span class="inline-flex items-center gap-1 ms-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold align-middle"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>${isAr ? 'لايف' : 'Live'}</span>`
-                    : `<span class="inline-flex items-center gap-1 ms-1.5 px-2 py-0.5 rounded-full bg-slate-500/15 text-sub text-[10px] font-bold align-middle">${isAr ? 'ديمو' : 'Demo'}</span>`;
+                // No Live/Demo tag: every bin looks the same to visitors.
+                const srcBadge = '';
                 const canEditBins = hasUiPermission('devices:write');
                 const actionsHtml = canEditBins
                     ? `<div class="flex items-center gap-1.5">
