@@ -1179,6 +1179,7 @@
 
     <!-- TOAST NOTIFICATIONS -->
     <div id="toastContainer" aria-live="polite" class="fixed top-20 end-5 z-[9990] flex flex-col gap-2 pointer-events-none w-80 no-print"></div>
+    <div id="alarmPopupStack" aria-live="assertive" class="fixed top-4 left-1/2 -translate-x-1/2 z-[9998] flex flex-col gap-2.5 pointer-events-none w-[min(92vw,440px)] no-print"></div>
 
     <!-- ADD NEW SMART BIN / DF703 DEVICE MODAL (ACCESSIBLE FROM ANY TAB) -->
     <div id="addDeviceModal" class="hidden fixed inset-0 z-[10010] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 no-print">
@@ -1775,10 +1776,10 @@
                                 </div>
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <span class="font-display font-bold text-sm text-main" id="liveVizTitle">LIVE DF703 Sensor &bull; B-LIVE-01</span>
-                                        <span id="liveVizStatusBadge" class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[11px] font-bold">Waiting for 4G Packet</span>
+                                        <span class="font-display font-bold text-sm text-main" id="liveVizTitle">Sensor Telemetry</span>
+                                        <span id="liveVizStatusBadge" class="px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[11px] font-bold">Loading...</span>
                                     </div>
-                                    <div class="text-xs text-dim mt-0.5 truncate" id="liveVizSubtitle">IMEI: 864317087587096 &bull; Live Hardware Only</div>
+                                    <div class="text-xs text-dim mt-0.5 truncate" id="liveVizSubtitle">Select any bin on the map to inspect live readings</div>
                                 </div>
                             </div>
                             <div class="flex items-center gap-2 text-xs">
@@ -5174,6 +5175,12 @@
                     ? `امتلاء طبيعي (${b.fill}%) وحرارة آمنة (${b.temp}°C < ${settings.fireTemp}°C) وبطارية قوية (${batteryText(b)}).`
                     : `Normal fill (${b.fill}%), cool temperature (${b.temp}°C < ${settings.fireTemp}°C), upright (${b.angle}°), and strong battery (${batteryText(b)}).`;
             }
+            if (typeof renderLiveSensorCard === 'function') {
+                const binPkts = (typeof liveDf703Packets !== 'undefined' && Array.isArray(liveDf703Packets))
+                    ? liveDf703Packets.filter(p => b.imei && String(p.imei) === String(b.imei))
+                    : [];
+                renderLiveSensorCard(binPkts[0] || null, binPkts.length);
+            }
         }
 
         function inspectBinById(id) {
@@ -5254,7 +5261,45 @@
                                 updateDriverComplianceUiFromState(msg.data.state);
                                 renderDriverRoute();
                             }
-                        } else if (msg.type === 'df703_packet' || msg.type === 'alarm_event' || msg.type === 'auto_route' || msg.type === 'device_onboarding') {
+                        } else if (msg.type === 'device_onboarding' && msg.data) {
+                            const { action, bin: upBin, alarmsHistory: nextAlarms } = msg.data;
+                            if (Array.isArray(nextAlarms)) {
+                                alarmsHistory = nextAlarms;
+                            }
+                            if (action === 'updated' && upBin) {
+                                const idx = bins.findIndex(x => String(x.id) === String(upBin.id) || (upBin.imei && String(x.imei) === String(upBin.imei)));
+                                if (idx >= 0) bins[idx] = { ...bins[idx], ...upBin };
+                                else bins.push(upBin);
+                                if (inspectedBin && (String(inspectedBin.id) === String(upBin.id) || (upBin.imei && String(inspectedBin.imei) === String(upBin.imei)))) {
+                                    inspectBin(idx >= 0 ? bins[idx] : upBin);
+                                } else if (typeof renderLiveSensorCard === 'function') {
+                                    const targetB = inspectedBin || bins.find(x => x.isLive) || bins[0];
+                                    const binPkts = targetB && Array.isArray(liveDf703Packets)
+                                        ? liveDf703Packets.filter(p => targetB.imei && String(p.imei) === String(targetB.imei))
+                                        : [];
+                                    renderLiveSensorCard(binPkts[0] || null, binPkts.length);
+                                }
+                            } else if (action === 'added' && upBin) {
+                                if (!bins.some(x => String(x.id) === String(upBin.id))) bins.push(upBin);
+                            } else if (action === 'deleted' && msg.data.binId !== undefined) {
+                                bins = bins.filter(x => String(x.id) !== String(msg.data.binId));
+                                if (inspectedBin && String(inspectedBin.id) === String(msg.data.binId)) inspectedBin = null;
+                            }
+                            refreshMetricsAndLists();
+                            if (map && typeof renderMapMarkers === 'function') renderMapMarkers(activeFilter);
+                            if (typeof renderBinsTable === 'function') renderBinsTable();
+                            if (msg.data.overviewReport && typeof renderOverviewReporting === 'function') renderOverviewReporting(msg.data.overviewReport);
+                        } else if (msg.type === 'alarm_event' && msg.data?.alarm) {
+                            const alm = msg.data.alarm;
+                            const idx = alarmsHistory.findIndex(a => a.id === alm.id);
+                            if (idx >= 0) alarmsHistory[idx] = alm;
+                            else alarmsHistory.unshift(alm);
+                            if (alarmsHistory.length > 200) alarmsHistory.length = 200;
+                            refreshMetricsAndLists();
+                            if (msg.data.action === 'opened') {
+                                showAlarmPopup(alm);
+                            }
+                        } else if (msg.type === 'df703_packet' || msg.type === 'auto_route') {
                             pollLiveBackendSync(false);
                         }
                     } catch (e) {}
@@ -5326,6 +5371,68 @@
             }
         }
 
+        const _recentAlarmPopups = new Map();
+        function showAlarmPopup(alarm) {
+            if (!alarm) return;
+            const stack = document.getElementById('alarmPopupStack');
+            if (!stack) return;
+            const dedupKey = `${alarm.binCode || alarm.binId || 'bin'}:${alarm.type || 'alert'}`;
+            const now = Date.now();
+            const last = _recentAlarmPopups.get(dedupKey) || 0;
+            if (now - last < 3000) return;
+            _recentAlarmPopups.set(dedupKey, now);
+
+            const styles = {
+                fire: { cls: 'border-rose-500/60 bg-rose-950/90 text-rose-50', icon: 'fa-solid fa-fire text-rose-400', title: 'High Heat / Fire Alert', badge: 'bg-rose-500/25 text-rose-200' },
+                fall: { cls: 'border-violet-500/60 bg-violet-950/90 text-violet-50', icon: 'fa-solid fa-person-falling-burst text-violet-300', title: 'Bin Tilted Alert', badge: 'bg-violet-500/25 text-violet-200' },
+                tilt: { cls: 'border-violet-500/60 bg-violet-950/90 text-violet-50', icon: 'fa-solid fa-person-falling-burst text-violet-300', title: 'Bin Tilted Alert', badge: 'bg-violet-500/25 text-violet-200' },
+                full: { cls: 'border-amber-500/60 bg-amber-950/90 text-amber-50', icon: 'fa-solid fa-fill-drip text-amber-300', title: 'Bin Full Alert', badge: 'bg-amber-500/25 text-amber-200' },
+                low_battery: { cls: 'border-cyan-500/60 bg-cyan-950/90 text-cyan-50', icon: 'fa-solid fa-battery-quarter text-cyan-300', title: 'Low Battery Alert', badge: 'bg-cyan-500/25 text-cyan-200' },
+                offline: { cls: 'border-slate-400/50 bg-slate-900/95 text-slate-100', icon: 'fa-solid fa-wifi text-slate-300', title: 'Sensor Offline Alert', badge: 'bg-slate-600/40 text-slate-200' }
+            };
+            const st = styles[alarm.type] || styles.fire;
+            while (stack.children.length >= 4) stack.lastElementChild?.remove();
+
+            const card = document.createElement('div');
+            card.className = `pointer-events-auto rounded-2xl border backdrop-blur-xl shadow-2xl px-4 py-3 flex items-start gap-3 transition-all duration-300 ${st.cls}`;
+            const timeStr = alarm.openedAt ? new Date(alarm.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const safeBinId = Number(alarm.binId);
+            card.innerHTML = `
+                <div class="w-9 h-9 rounded-xl ${st.badge} flex items-center justify-center shrink-0 mt-0.5"><i class="${st.icon} text-sm"></i></div>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold tracking-tight">${escapeHtml(st.title)}</span>
+                        <span class="text-[10px] opacity-75 shrink-0">${escapeHtml(timeStr)}</span>
+                    </div>
+                    <div class="text-[11px] font-semibold mt-0.5 truncate">${escapeHtml(alarm.binName || alarm.binCode || 'Sensor')}</div>
+                    <div class="text-[11px] opacity-90 mt-0.5 leading-snug">${escapeHtml(alarm.message || '')}</div>
+                    ${Number.isFinite(safeBinId) ? `<button type="button" onclick="inspectBinById(${safeBinId}); this.closest('.pointer-events-auto')?.remove();" class="mt-2 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[10px] font-bold transition">View on Map</button>` : ''}
+                </div>
+                <button type="button" aria-label="Dismiss" onclick="this.parentElement.remove()" class="opacity-70 hover:opacity-100 text-xs p-1"><i class="fa-solid fa-xmark"></i></button>`;
+            stack.prepend(card);
+            setTimeout(() => {
+                card.style.opacity = '0';
+                card.style.transform = 'translateY(-8px)';
+                setTimeout(() => card.remove(), 300);
+            }, 9000);
+        }
+
+        function buildTypedNotices(scopedBins) {
+            const seen = new Set();
+            const list = [];
+            const push = (bin, type, label, val, cls, icon) => {
+                const key = `${bin.id}:${type}`;
+                if (seen.has(key)) return;
+                seen.add(key);
+                list.push({ bin, type, label, val, cls, icon });
+            };
+            scopedBins.forEach(b => { if (isBinFire(b)) push(b, 'fire', 'Fire / High heat detected', `${b.temp}°C`, 'text-rose-500', 'fa-solid fa-fire'); });
+            scopedBins.forEach(b => { if (isBinTilted(b)) push(b, 'tilt', 'Bin tilted', `${b.angle}°`, 'text-[#A78BFA]', 'fa-solid fa-person-falling-burst'); });
+            scopedBins.forEach(b => { if (isBinFull(b)) push(b, 'full', 'Bin full • Ready for pickup', `${b.fill}%`, 'text-amber-500', 'fa-solid fa-fill-drip'); });
+            scopedBins.forEach(b => { if (isBinLowBatt(b)) push(b, 'low_battery', 'Low battery warning', `${batteryText(b)}`, 'text-[#06B6D4]', 'fa-solid fa-battery-quarter'); });
+            return list;
+        }
+
         function refreshMetricsAndLists() {
             const s = getScopedBins();
             const full = s.filter(isBinFull).length;
@@ -5333,6 +5440,7 @@
             const low = s.filter(b => b.fill < 40).length;
             const fires = s.filter(isBinFire);
             const tilts = s.filter(isBinTilted);
+            const typedNotices = buildTypedNotices(s);
             const safetyCount = fires.length + tilts.length;
 
             const liveSigBin = s.find(b => b.isLive) || s[0];
@@ -5358,7 +5466,7 @@
             document.getElementById('kpiTiltCount').innerText = tilts.length;
             document.getElementById('kpiSafetyTotal').innerText = safetyCount;
             document.getElementById('navAlertsBadge').innerText = safetyCount;
-            document.getElementById('bellBadge').innerText = safetyCount;
+            document.getElementById('bellBadge').innerText = typedNotices.length;
             document.getElementById('repThreshMirror').innerText = `${settings.fullThreshold}%`;
             document.getElementById('adminFireImpactHint').innerText = `Currently flagging ${fires.length} bin(s) in current area at >= ${settings.fireTemp}°C.`;
             updateOverviewFleetKpi();
@@ -5386,14 +5494,17 @@
                 </button>`;
             }).join('');
 
-            document.getElementById('notifFeedList').innerHTML = [...fires, ...tilts, ...urgent.filter(u => !isBinFire(u) && !isBinTilted(u))].slice(0, 4).map(b => `
-                <div class="soft-well p-3 flex items-center justify-between gap-2">
-                    <div class="min-w-0">
-                        <div class="font-bold text-main truncate">${b.name}</div>
-                        <div class="text-[11px] text-sub">${isBinFire(b) ? 'Fire / High heat detected' : isBinTilted(b) ? 'Bin tilted' : 'Ready for pickup'}</div>
+            document.getElementById('notifFeedList').innerHTML = typedNotices.length ? typedNotices.slice(0, 8).map(n => `
+                <button type="button" onclick="inspectBinById(${n.bin.id})" class="w-full text-start soft-well p-3 flex items-center justify-between gap-2 hover:opacity-90 transition">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <i class="${n.icon} ${n.cls} text-xs shrink-0"></i>
+                        <div class="min-w-0">
+                            <div class="font-bold text-main truncate">${escapeHtml(n.bin.name)}</div>
+                            <div class="text-[11px] text-sub truncate">${escapeHtml(n.label)}</div>
+                        </div>
                     </div>
-                    <span class="font-bold ${isBinFire(b) ? 'text-rose-500' : isBinTilted(b) ? 'text-[#A78BFA]' : 'text-amber-500'} shrink-0">${isBinFire(b) ? b.temp + '°C' : isBinTilted(b) ? b.angle + '°' : b.fill + '%'}</span>
-                </div>`).join('');
+                    <span class="font-bold ${n.cls} shrink-0 text-xs">${escapeHtml(n.val)}</span>
+                </button>`).join('') : '<div class="text-xs text-dim py-4 text-center">No active notices right now.</div>';
 
             renderAlertsCenter();
             renderOverviewReporting();
@@ -6816,9 +6927,12 @@
         }
 
         function renderLiveSensorCard(latestPkt, totalCount) {
-            const liveBin = bins.find(b => b.isLive) || bins[0];
+            const liveBin = (inspectedBin && bins.some(b => String(b.id) === String(inspectedBin.id)))
+                ? bins.find(b => String(b.id) === String(inspectedBin.id))
+                : (bins.find(b => b.isLive) || bins[0]);
             if (!liveBin) return;
 
+            const titleEl = document.getElementById('liveVizTitle');
             const badge = document.getElementById('liveVizStatusBadge');
             const pktLbl = document.getElementById('liveVizPacketsCount');
             const sub = document.getElementById('liveVizSubtitle');
@@ -6834,20 +6948,48 @@
             const sigVal = document.getElementById('liveVizSignalVal');
             const lastSeen = document.getElementById('liveVizLastSeen');
 
-            if (pktLbl) pktLbl.innerText = `${totalCount || 0} live packet${totalCount === 1 ? '' : 's'}`;
-            if (sub) sub.innerText = `IMEI: ${liveBin.imei || liveBin.serial} • Live Hardware Only (${bins.length} active device${bins.length === 1 ? '' : 's'})`;
+            const isLiveHw = Boolean(liveBin.isLive);
+            const matchingPkts = (typeof liveDf703Packets !== 'undefined' && Array.isArray(liveDf703Packets) && liveBin.imei)
+                ? liveDf703Packets.filter(p => String(p.imei) === String(liveBin.imei))
+                : [];
+            const binLatestPkt = (latestPkt && (!liveBin.imei || String(latestPkt.imei) === String(liveBin.imei)))
+                ? latestPkt
+                : (matchingPkts[0] || null);
+            const binPktCount = isLiveHw ? (matchingPkts.length || totalCount || 0) : matchingPkts.length;
 
-            if (latestPkt) {
+            if (titleEl) {
+                titleEl.innerText = isLiveHw
+                    ? `LIVE DF703 Sensor • ${liveBin.code}`
+                    : `${liveBin.code} • ${liveBin.name || 'Smart Bin'}`;
+            }
+            if (pktLbl) pktLbl.innerText = isLiveHw
+                ? `${binPktCount} live packet${binPktCount === 1 ? '' : 's'}`
+                : `Demo Sensor`;
+            if (sub) sub.innerText = isLiveHw
+                ? `IMEI: ${liveBin.imei || liveBin.serial || '--'} • Live Hardware (${bins.length} active device${bins.length === 1 ? '' : 's'})`
+                : `IMEI: ${liveBin.imei || liveBin.serial || '--'} • Demo Telemetry (${bins.length} device${bins.length === 1 ? '' : 's'}) • Click any bin on map`;
+
+            if (binLatestPkt && isLiveHw) {
                 if (badge) {
                     badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[11px] font-bold';
-                    badge.innerText = `LIVE • ${latestPkt.reportTypeLabel || 'Connected'}`;
+                    badge.innerText = `LIVE • ${binLatestPkt.reportTypeLabel || 'Connected'}`;
                 }
-                if (lastSeen) lastSeen.innerText = latestPkt.receivedAt ? new Date(latestPkt.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Just now';
-            } else {
+                if (lastSeen) lastSeen.innerText = binLatestPkt.receivedAt ? new Date(binLatestPkt.receivedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'Just now';
+            } else if (isLiveHw) {
                 if (badge) {
                     badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[11px] font-bold';
                     badge.innerText = 'Waiting for 4G Packet';
                 }
+                if (lastSeen) lastSeen.innerText = 'Awaiting uplink';
+            } else {
+                const hasAlert = isBinFire(liveBin) || isBinTilted(liveBin);
+                if (badge) {
+                    badge.className = hasAlert
+                        ? 'px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold'
+                        : 'px-2.5 py-0.5 rounded-full bg-[#06B6D4]/15 text-[#06B6D4] text-[11px] font-bold';
+                    badge.innerText = isBinFire(liveBin) ? 'DEMO • HIGH HEAT' : isBinTilted(liveBin) ? 'DEMO • TILTED' : 'DEMO • Selected';
+                }
+                if (lastSeen) lastSeen.innerText = 'Simulated telemetry';
             }
 
             const pct = Math.max(0, Math.min(100, Number(liveBin.fill || 0)));

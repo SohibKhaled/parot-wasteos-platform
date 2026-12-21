@@ -4660,8 +4660,14 @@ const server = http.createServer(async (req, res) => {
                     imeiToTenant.set(nextImei, tenantId);
                 }
             }
+            evaluateAlarmsForBin(tenantId, bin);
             saveTenantsAndStates();
-            wsBroadcast(tenantId, 'device_onboarding', { action: 'updated', bin, overviewReport: buildOverviewReport(tenantId) });
+            wsBroadcast(tenantId, 'device_onboarding', {
+                action: 'updated',
+                bin,
+                alarmsHistory: (ts.alarmsHistory || []).slice(0, 50),
+                overviewReport: buildOverviewReport(tenantId)
+            });
             logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_UPDATED', target: bin.imei || bin.code, status: 'ALLOWED', ip, details: `Updated ${bin.name} (${bin.lat}, ${bin.lng})` });
             return sendJson(res, 200, { ok: true, bin }, req);
         } catch (err) {
