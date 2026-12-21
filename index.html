@@ -1263,8 +1263,9 @@
                     </div>
                     <div class="grid grid-cols-2 gap-2">
                         <div>
-                            <label for="addDevDepthCm" class="block text-sub font-semibold mb-1">Depth (cm)</label>
-                            <input id="addDevDepthCm" type="number" min="1" max="2000" value="120" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                            <label for="addDevDepthCm" class="block text-sub font-semibold mb-1">Bin Depth (m)</label>
+                            <input id="addDevDepthCm" type="number" min="0.10" max="4" step="0.01" value="1.20" title="From the sensor face to the bin floor, 0.10 to 4.00 m" class="apple-input w-full px-3 py-2 text-xs font-mono">
+                            <p class="text-[10px] text-dim mt-0.5">Sensor to bin floor, 0.10–4.00 m</p>
                         </div>
                         <div>
                             <label for="addDevOfflineMin" class="block text-sub font-semibold mb-1">Heartbeat Window</label>
@@ -7307,7 +7308,7 @@
             if (fillVal) fillVal.innerText = liveBin.noEcho ? `${pct}%*` : `${pct}%`;
             if (distLbl) distLbl.innerText = liveBin.noEcho
                 ? 'No echo (last valid reading)'
-                : (liveBin.heightCm != null ? `${liveBin.heightCm} cm` : '-- cm');
+                : (liveBin.heightCm != null ? `${liveBin.heightCm} cm of ${(binDepthCmUi(liveBin) / 100).toFixed(2)} m` : '-- cm');
             if (fillBar) {
                 fillBar.style.width = `${pct}%`;
                 fillBar.style.background = pct >= settings.fullThreshold ? '#E11D48' : pct >= 50 ? '#D97706' : '#10B981';
@@ -7448,7 +7449,7 @@
                         target.noEcho = (L.reportType === '01' || L.reportType === '02') && lNoEcho;
                         const lastValid = pkts.find(x => x.imei === p.imei && (x.reportType === '01' || x.reportType === '02')
                             && x.heightValid !== false && x.heightMm < 9000 && typeof x.fillPct === 'number');
-                        if (lastValid) target.fill = lastValid.fillPct;
+                        if (lastValid) target.fill = fillFromDistanceUi(lastValid.heightMm, binDepthCmUi(target)) ?? lastValid.fillPct;
                         if (lastValid && typeof lastValid.heightCm === 'number') target.heightCm = lastValid.heightCm;
                         if (typeof L.tempC === 'number') target.temp = L.tempC;
                         if (typeof L.fallAngleDeg === 'number') target.angle = L.fallAngleDeg;
@@ -8898,7 +8899,7 @@
             ];
             const catSel = document.getElementById('addDevCategory');
             if (catSel) {
-                catSel.innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}" data-height="${c.heightCm}" data-offline="${c.offlineMinutes}">${escapeHtml(c.name)} (${c.heightCm} cm)</option>`).join('');
+                catSel.innerHTML = cats.map(c => `<option value="${escapeHtml(c.id)}" data-height="${c.heightCm}" data-offline="${c.offlineMinutes}">${escapeHtml(c.name)} (${(c.heightCm / 100).toFixed(2)} m)</option>`).join('');
             }
             const nextNum = (bins?.length || 0) + 1;
             const prefix = currentTenant === 'tmg' ? 'B-LIVE' : currentTenant.toUpperCase().slice(0, 3);
@@ -8913,7 +8914,7 @@
                 if (matched) catSel.value = matched.id;
             }
             if (editBin) {
-                document.getElementById('addDevDepthCm').value = editBin.heightCm || 120;
+                document.getElementById('addDevDepthCm').value = (binDepthCmUi(editBin) / 100).toFixed(2);
                 const offSel = document.getElementById('addDevOfflineMin');
                 const offVal = String(editBin.heartbeatIntervalMinutes || editBin.offlineMinutes || 1440);
                 if (offSel) {
@@ -8979,13 +8980,24 @@
             document.getElementById('addDeviceModal')?.classList.add('hidden');
         }
 
+        // Bin depth set per bin (0.10-4.00 m); heightCm is the last measured distance.
+        function binDepthCmUi(b) {
+            const d = Number(b && b.depthCm);
+            return d > 0 ? d : 120;
+        }
+        function fillFromDistanceUi(distMm, depthCm) {
+            if (!(distMm >= 0 && distMm < 9000) || !(depthCm > 0)) return null;
+            const depthMm = depthCm * 10;
+            return Math.max(0, Math.min(100, Math.round(((depthMm - distMm) / depthMm) * 100)));
+        }
+
         function onAddDeviceCategoryChange() {
             const sel = document.getElementById('addDevCategory');
             const opt = sel?.options[sel.selectedIndex];
             if (!opt) return;
             const h = Number(opt.getAttribute('data-height')) || 120;
             const off = Number(opt.getAttribute('data-offline')) || 30;
-            document.getElementById('addDevDepthCm').value = h;
+            document.getElementById('addDevDepthCm').value = (h / 100).toFixed(2);
             document.getElementById('addDevOfflineMin').value = off;
         }
 
@@ -9138,6 +9150,11 @@
             const errEl = document.getElementById('addDeviceError');
             const btn = document.getElementById('addDeviceSubmitBtn');
             if (errEl) errEl.classList.add('hidden');
+            const depthM = Number(document.getElementById('addDevDepthCm').value);
+            if (!Number.isFinite(depthM) || depthM < 0.1 || depthM > 4) {
+                if (errEl) { errEl.textContent = 'Bin depth must be between 0.10 m and 4.00 m.'; errEl.classList.remove('hidden'); }
+                return;
+            }
             const payload = {
                 id: editingDeviceId || undefined,
                 imei: document.getElementById('addDevImei').value.trim(),
@@ -9145,7 +9162,7 @@
                 name: document.getElementById('addDevName').value.trim(),
                 street: document.getElementById('addDevStreet').value.trim(),
                 categoryId: document.getElementById('addDevCategory').value,
-                heightCm: Number(document.getElementById('addDevDepthCm').value) || 120,
+                depthCm: Math.round(depthM * 100),
                 offlineMinutes: Number(document.getElementById('addDevOfflineMin').value) || 30,
                 lat: Number(document.getElementById('addDevLat').value),
                 lng: Number(document.getElementById('addDevLng').value),

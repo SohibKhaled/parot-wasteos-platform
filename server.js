@@ -410,6 +410,7 @@ function ensureTenantState(tenantId) {
         if (!Array.isArray(existing.aiLogs)) existing.aiLogs = [];
         if (!existing.inProgressAutoRoutes || typeof existing.inProgressAutoRoutes !== 'object') existing.inProgressAutoRoutes = {};
         if (!existing.integrationsConfig) existing.integrationsConfig = createDefaultIntegrationsConfig();
+        (existing.bins || []).forEach(migrateBinDepth);
         return existing;
     }
     const driverStates = {};
@@ -461,6 +462,7 @@ function ensureTenantState(tenantId) {
         inProgressAutoRoutes: {},
         integrationsConfig: createDefaultIntegrationsConfig()
     };
+    (state.bins || []).forEach(migrateBinDepth);
     tenantStates.set(t.id, state);
     return state;
 }
@@ -675,6 +677,50 @@ function parseLittleEndianFloat(hex8) {
 function computeFillPct(heightMm, depthMm) {
     if (!(heightMm >= 0 && heightMm < NO_ECHO_MIN_MM) || !(depthMm > 0)) return null;
     return Math.max(0, Math.min(100, Math.round(((depthMm - heightMm) / depthMm) * 100)));
+}
+
+// Bin depth (sensor face to bin floor) is set per bin by the user, 0.10 m to 4.00 m.
+// bin.depthCm is that depth; bin.heightCm is the last distance the sensor measured.
+const BIN_DEPTH_MIN_CM = 10;
+const BIN_DEPTH_MAX_CM = 400;
+function binDepthCm(b) {
+    const d = Number(b && b.depthCm);
+    return d > 0 ? d : 120;
+}
+/** Validate a depth in cm from the API; undefined when not given. Throws when out of range. */
+function parseDepthCm(v) {
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < BIN_DEPTH_MIN_CM || n > BIN_DEPTH_MAX_CM) {
+        throw new Error('Bin depth must be between 0.10 m and 4.00 m');
+    }
+    return Math.round(n);
+}
+/** Latest valid distance (mm) for a bin: its own record, then the newest packet of its IMEI. */
+function lastDistanceMmForBin(b) {
+    if (Number.isFinite(b.lastDistanceMm)) return b.lastDistanceMm;
+    if (!b.imei || typeof df703Packets === 'undefined') return null;
+    const p = df703Packets.find(x => x.imei === b.imei && (x.reportType === '01' || x.reportType === '02')
+        && x.heightValid !== false && x.heightMm >= 0 && x.heightMm < NO_ECHO_MIN_MM);
+    return p ? p.heightMm : null;
+}
+/**
+ * Give an older bin record its own depthCm. Older records used heightCm either as the measured
+ * distance (seed bins, fill worked out against 120 cm) or as the bin depth (Add Device).
+ */
+function migrateBinDepth(b) {
+    if (!b || Number(b.depthCm) > 0) return;
+    const h = Number(b.heightCm);
+    const fill = Number(b.fill) || 0;
+    const cat = BIN_CATEGORIES.find(c => c.id === b.categoryId || c.name === b.category);
+    const candidates = [120, cat && cat.heightCm].filter(Boolean);
+    const asDistance = h >= 0 && candidates.find(d => h <= d && Math.abs((1 - h / d) * 100 - fill) <= 3);
+    if (asDistance) {
+        b.depthCm = asDistance;
+    } else {
+        b.depthCm = Math.max(BIN_DEPTH_MIN_CM, Math.min(BIN_DEPTH_MAX_CM, Math.round(h > 0 ? h : (cat?.heightCm || 120))));
+        b.heightCm = Math.round(b.depthCm * (1 - fill / 100));
+    }
 }
 
 /**
@@ -1963,7 +2009,8 @@ function median(values) {
  */
 function enrichReading(parsed) {
     if (parsed.reportType !== '01' && parsed.reportType !== '02') return parsed;
-    const depth = Number(deviceSettings[parsed.imei]?.binDepthMm) || defaultBinDepthMm;
+    const ownerBin = (tenantStates.get(resolvePacketTenant(parsed.imei))?.bins || []).find(b => b.imei === parsed.imei);
+    const depth = ownerBin ? binDepthCm(ownerBin) * 10 : (Number(deviceSettings[parsed.imei]?.binDepthMm) || defaultBinDepthMm);
     const recent = [...(voltageHistory.get(parsed.imei) || []), parsed.voltageV]
         .filter(v => typeof v === 'number').slice(-BATT_SMOOTH_WINDOW);
     const avg = recent.length ? Number(median(recent).toFixed(2)) : null;
@@ -2087,9 +2134,12 @@ function recordParsedDf703(rawParsed, sourceChannel, meta = {}) {
         approvedBin.nextPulseDeadlineAt = new Date(Date.parse(entry.receivedAt) + hbMin * 60000).toISOString();
         approvedBin.offline = false;
         approvedBin.hasTelemetry = true;
-        if (typeof parsed.heightCm === 'number' && approvedBin.heightCm > 0 && parsed.reportType !== '03' && parsed.heightValid !== false && parsed.heightMm < NO_ECHO_MIN_MM) {
-            const catFill = Math.max(0, Math.min(100, Math.round((1 - (parsed.heightCm / approvedBin.heightCm)) * 100)));
-            approvedBin.fill = catFill;
+        if (parsed.reportType !== '03' && parsed.heightValid !== false && parsed.heightMm >= 0 && parsed.heightMm < NO_ECHO_MIN_MM) {
+            migrateBinDepth(approvedBin);
+            approvedBin.lastDistanceMm = parsed.heightMm;
+            approvedBin.heightCm = +(parsed.heightMm / 10).toFixed(1);
+            const f = computeFillPct(parsed.heightMm, binDepthCm(approvedBin) * 10);
+            if (f !== null) approvedBin.fill = f;
         } else if (typeof parsed.fillPct === 'number') {
             approvedBin.fill = parsed.fillPct;
         }
@@ -2248,7 +2298,7 @@ function getMergedTenantBins(tenantId) {
         const lastValid = pkts.find(x => x.imei === p.imei && (x.reportType === '01' || x.reportType === '02')
             && x.heightValid !== false && x.heightMm < NO_ECHO_MIN_MM && typeof x.fillPct === 'number');
         if (lastValid) {
-            b.fill = lastValid.fillPct;
+            b.fill = computeFillPct(lastValid.heightMm, binDepthCm(b) * 10) ?? lastValid.fillPct;
             if (typeof lastValid.heightCm === 'number') b.heightCm = lastValid.heightCm;
         }
         if (typeof latest.tempC === 'number') b.temp = latest.tempC;
@@ -4695,7 +4745,8 @@ const server = http.createServer(async (req, res) => {
             const code = cleanStr(body.code || `BIN-${String(nextNum).padStart(2, '0')}`, 24);
             const street = cleanStr(body.street || tMeta.sub || 'Main Sector', 60);
             const name = cleanStr(body.name || `${code} • ${street}`, 80);
-            const heightCm = Math.max(1, Math.min(2000, Number(body.heightCm) || cat.heightCm || 120));
+            const depthCm = parseDepthCm(body.depthCm ?? body.heightCm) ?? cat.heightCm ?? 120;
+            const heightCm = depthCm;
             const hbMin = Math.max(1, Math.min(43200, Number(body.heartbeatIntervalMinutes) || Number(body.offlineMinutes) || 1440));
             const nowIso = new Date().toISOString();
             const deadlineIso = new Date(Date.now() + hbMin * 60000).toISOString();
@@ -4710,6 +4761,7 @@ const server = http.createServer(async (req, res) => {
                 street,
                 category: cat.name,
                 categoryId: cat.id,
+                depthCm,
                 heightCm,
                 heartbeatIntervalMinutes: hbMin,
                 offlineMinutes: hbMin,
@@ -4733,7 +4785,7 @@ const server = http.createServer(async (req, res) => {
             ts.bins.push(binObj);
             imeiToTenant.set(serial, tenantId);
             saveTenantsAndStates();
-            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ADDED', target: serial, status: 'ALLOWED', ip, details: `${code} (${cat.name}, ${heightCm}cm) at ${lat},${lng}` });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ADDED', target: serial, status: 'ALLOWED', ip, details: `${code} (${cat.name}, depth ${(depthCm / 100).toFixed(2)} m) at ${lat},${lng}` });
             wsBroadcast(tenantId, 'device_onboarding', { action: 'added', bin: binObj, overviewReport: buildOverviewReport(tenantId) });
             return sendJson(res, 201, { ok: true, bin: binObj, totalBins: ts.bins.length }, req);
         } catch (err) {
@@ -4780,15 +4832,23 @@ const server = http.createServer(async (req, res) => {
                 if (cat) {
                     bin.categoryId = cat.id;
                     bin.category = cat.name;
-                    if (body.heightCm === undefined) bin.heightCm = cat.heightCm || bin.heightCm;
                     if (body.offlineMinutes === undefined && body.heartbeatIntervalMinutes === undefined) {
                         bin.offlineMinutes = cat.offlineMinutes || bin.offlineMinutes;
                         bin.heartbeatIntervalMinutes = bin.offlineMinutes;
                     }
                 }
             }
-            if (body.heightCm !== undefined && body.heightCm !== '' && Number.isFinite(Number(body.heightCm))) {
-                bin.heightCm = Math.max(1, Math.min(2000, Number(body.heightCm)));
+            const nextDepth = parseDepthCm(body.depthCm ?? body.heightCm);
+            if (nextDepth !== undefined && nextDepth !== binDepthCm(bin)) {
+                bin.depthCm = nextDepth;
+                const dist = lastDistanceMmForBin(bin);
+                const f = dist === null ? null : computeFillPct(dist, nextDepth * 10);
+                if (f !== null) bin.fill = f;
+                else bin.heightCm = Math.round(nextDepth * (1 - (Number(bin.fill) || 0) / 100));
+                if (bin.imei && deviceSettings[bin.imei]) {
+                    deviceSettings[bin.imei].binDepthMm = nextDepth * 10;
+                    saveDeviceSettings();
+                }
             }
             const nextHb = body.heartbeatIntervalMinutes ?? body.offlineMinutes;
             if (nextHb !== undefined && nextHb !== '' && Number.isFinite(Number(nextHb))) {
@@ -4977,6 +5037,7 @@ const server = http.createServer(async (req, res) => {
             ts.pendingDevices = (ts.pendingDevices || []).filter(d => d.serial !== serial);
             ts.blacklistedImeis = (ts.blacklistedImeis || []).filter(x => x !== serial);
             const existing = ts.bins.find(b => b.imei === serial || b.serial === serial);
+            const approveDepth = parseDepthCm(body.depthCm) ?? cat.heightCm ?? 120;
             const nextCode = cleanStr(body.code || `BIN-${String(ts.bins.length + 1).padStart(2, '0')}`, 24);
             const binObj = existing || {
                 id: Date.now(),
@@ -4985,7 +5046,8 @@ const server = http.createServer(async (req, res) => {
                 street: cleanStr(body.street || tMeta.sub, 60),
                 category: cat.name,
                 categoryId: cat.id,
-                heightCm: cat.heightCm,
+                depthCm: approveDepth,
+                heightCm: approveDepth,
                 offlineMinutes: cat.offlineMinutes,
                 lat,
                 lng,
@@ -5003,10 +5065,10 @@ const server = http.createServer(async (req, res) => {
                 lastSeenAt: new Date().toISOString()
             };
             if (!existing) ts.bins.push(binObj);
-            else Object.assign(existing, { category: cat.name, categoryId: cat.id, heightCm: cat.heightCm, offlineMinutes: cat.offlineMinutes, lat, lng, street: cleanStr(body.street || existing.street, 60) });
+            else Object.assign(existing, { category: cat.name, categoryId: cat.id, depthCm: approveDepth, offlineMinutes: cat.offlineMinutes, lat, lng, street: cleanStr(body.street || existing.street, 60) });
             imeiToTenant.set(serial, tenantId);
             saveTenantsAndStates();
-            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ONBOARDED', target: serial, status: 'ALLOWED', ip, details: `Approved under ${cat.name} (${cat.heightCm}cm, offline ${cat.offlineMinutes}m)` });
+            logAudit({ tenantId, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'DEVICE_ONBOARDED', target: serial, status: 'ALLOWED', ip, details: `Approved under ${cat.name} (depth ${(approveDepth / 100).toFixed(2)} m, offline ${cat.offlineMinutes}m)` });
             wsBroadcast(tenantId, 'device_onboarding', { action: 'approved', bin: binObj, pendingDevices: ts.pendingDevices });
             return sendJson(res, 200, { ok: true, bin: binObj, pendingDevices: ts.pendingDevices }, req);
         } catch (err) {
@@ -5994,7 +6056,10 @@ const server = http.createServer(async (req, res) => {
         if (!tenantId) return;
         const devices = [...deviceState.values()]
             .filter(d => resolvePacketTenant(d.imei) === tenantId)
-            .map(d => ({ ...d, settings: { binDepthMm: defaultBinDepthMm, ...deviceSettings[d.imei] }, connected: liveSockets.has(d.imei), pendingDownlinks: (downlinkQueue.get(d.imei) || []).length }))
+            .map(d => {
+                const ownBin = (ensureTenantState(tenantId).bins || []).find(b => b.imei === d.imei);
+                return { ...d, settings: { binDepthMm: defaultBinDepthMm, ...deviceSettings[d.imei], ...(ownBin ? { binDepthMm: binDepthCm(ownBin) * 10 } : {}) }, connected: liveSockets.has(d.imei), pendingDownlinks: (downlinkQueue.get(d.imei) || []).length };
+            })
             .sort((a, b) => String(b.lastSeenAt).localeCompare(String(a.lastSeenAt)));
         return sendJson(res, 200, { count: devices.length, devices });
     }
@@ -6010,11 +6075,20 @@ const server = http.createServer(async (req, res) => {
             const imei = settingsMatch[1];
             const body = await readJsonBody(req);
             const depth = Number(body.binDepthMm);
-            if (!Number.isFinite(depth) || depth < 200 || depth > 5000) {
-                return sendJson(res, 400, { error: 'binDepthMm must be a number between 200 and 5000' });
+            if (!Number.isFinite(depth) || depth < BIN_DEPTH_MIN_CM * 10 || depth > BIN_DEPTH_MAX_CM * 10) {
+                return sendJson(res, 400, { error: 'binDepthMm must be a number between 100 and 4000' });
             }
             deviceSettings[imei] = { ...deviceSettings[imei], binDepthMm: Math.round(depth) };
             saveDeviceSettings();
+            const ownBin = (ensureTenantState(tenantId).bins || []).find(b => b.imei === imei);
+            if (ownBin) {
+                ownBin.depthCm = Math.round(depth / 10);
+                const dist = lastDistanceMmForBin(ownBin);
+                const f = dist === null ? null : computeFillPct(dist, ownBin.depthCm * 10);
+                if (f !== null) ownBin.fill = f;
+                evaluateAlarmsForBin(tenantId, ownBin);
+                saveTenantsAndStates();
+            }
             logDf703(`Settings for ${imei}: bin depth ${deviceSettings[imei].binDepthMm} mm`);
             return sendJson(res, 200, { imei, settings: deviceSettings[imei] });
         } catch (err) {
