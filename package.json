@@ -4,7 +4,7 @@
   "description": "PAROT WasteOS Smart Waste & IoT Fleet Management Platform",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node firebase-backup.js restore-if-empty; node server.js"
   },
   "engines": {
     "node": ">=20.0.0"

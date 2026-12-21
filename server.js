@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
+const firebaseBackup = require('./firebase-backup');
 
 let baileysPromise = null;
 function loadBaileys() {
@@ -1700,6 +1701,52 @@ function listLocalBackups() {
     } catch {
         return [];
     }
+}
+
+// ---------------------------------------------------------------------------
+// Off-site daily backup to Firebase Cloud Storage (whole data folder; see firebase-backup.js)
+// ---------------------------------------------------------------------------
+let firebaseBackupRunning = false;
+
+function firebaseBackupRoots() {
+    const roots = { data: { dir: DATA_DIR, skip: ['backups'] } };
+    const waInside = path.resolve(WA_SESSIONS_DIR).startsWith(path.resolve(DATA_DIR) + path.sep);
+    if (!waInside) roots.wa = { dir: WA_SESSIONS_DIR };
+    return roots;
+}
+
+async function runFirebaseBackup(label = 'daily', actor = 'scheduler') {
+    if (!firebaseBackup.isConfigured()) throw new Error('Firebase backup is not set up (FIREBASE_SERVICE_ACCOUNT and FIREBASE_STORAGE_BUCKET)');
+    if (firebaseBackupRunning) throw new Error('A Firebase backup is already running');
+    firebaseBackupRunning = true;
+    backupConfig.firebaseLastAttemptAt = new Date().toISOString();
+    try {
+        try { saveTenantsAndStates(); } catch {}
+        const result = await firebaseBackup.uploadBackup(firebaseBackupRoots(), label);
+        backupConfig.firebaseLastOkAt = result.createdAt;
+        backupConfig.firebaseLastName = result.name;
+        backupConfig.firebaseLastError = '';
+        saveBackupConfig();
+        logAudit({ actorEmail: actor, actorRole: actor === 'scheduler' ? 'System' : 'Admin', action: 'FIREBASE_BACKUP_CREATED', target: result.name, status: 'INFO', ip: '127.0.0.1', details: `${result.files} files, ${result.sizeBytes} bytes${result.encrypted ? ', encrypted' : ''}${result.deleted ? `, ${result.deleted} old removed` : ''}` });
+        return result;
+    } catch (err) {
+        backupConfig.firebaseLastError = err.message;
+        saveBackupConfig();
+        logAudit({ actorEmail: actor, actorRole: 'System', action: 'FIREBASE_BACKUP_FAILED', target: firebaseBackup.bucketName() || '-', status: 'DENIED', ip: '127.0.0.1', details: err.message });
+        throw err;
+    } finally {
+        firebaseBackupRunning = false;
+    }
+}
+
+function maybeRunDailyFirebaseBackup() {
+    if (!firebaseBackup.isConfigured() || firebaseBackupRunning) return;
+    const now = Date.now();
+    const lastOk = Date.parse(backupConfig.firebaseLastOkAt || '') || 0;
+    const lastTry = Date.parse(backupConfig.firebaseLastAttemptAt || '') || 0;
+    if (now - lastOk < 24 * 3600000) return;
+    if (now - lastTry < 30 * 60000) return; // after a failure, retry every 30 minutes
+    runFirebaseBackup('daily').catch(err => console.warn(`[BACKUP] Firebase backup failed: ${err.message}`));
 }
 
 function createLocalBackup(trigger = 'manual', actor = 'system', tenantId = 'tmg') {
@@ -5534,6 +5581,59 @@ const server = http.createServer(async (req, res) => {
         }
     }
 
+    if (req.method === 'GET' && pathname === '/api/admin/backups/firebase') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        const status = {
+            configured: firebaseBackup.isConfigured(),
+            bucket: firebaseBackup.bucketName(),
+            running: firebaseBackupRunning,
+            lastOkAt: backupConfig.firebaseLastOkAt || null,
+            lastName: backupConfig.firebaseLastName || null,
+            lastError: backupConfig.firebaseLastError || '',
+            encrypted: Boolean(process.env.BACKUP_ENCRYPTION_KEY),
+            files: []
+        };
+        if (status.configured) {
+            try { status.files = (await firebaseBackup.listBackups()).slice(0, 60); }
+            catch (err) { status.listError = err.message; }
+        }
+        return sendJson(res, 200, status, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/backups/firebase/run') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        try {
+            const result = await runFirebaseBackup('manual', actor.email);
+            return sendJson(res, 201, { ok: true, backup: result }, req);
+        } catch (err) {
+            return sendJson(res, 502, { error: err.message }, req);
+        }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/admin/backups/firebase/restore') {
+        const actor = requireSuperAdmin(req, res);
+        if (!actor) return;
+        try {
+            const body = await readJsonBody(req);
+            const name = String(body.name || '');
+            if (!name) return sendJson(res, 400, { error: 'Backup name is required' }, req);
+            const buf = await firebaseBackup.downloadBackup(name);
+            firebaseBackup.parseSnapshot(buf); // check it opens before touching anything
+            // Keep today's state too, in case the restore was a mistake.
+            await runFirebaseBackup('pre-restore', actor.email);
+            const { written, createdAt } = firebaseBackup.restoreSnapshot(buf, firebaseBackupRoots());
+            logAudit({ actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'FIREBASE_BACKUP_RESTORED', target: name, status: 'ALLOWED', ip, details: `${written} files from ${createdAt}; server restarting` });
+            sendJson(res, 200, { ok: true, restoredFiles: written, backupCreatedAt: createdAt, restarting: true }, req);
+            // Every store is loaded at start-up, so restart to load the restored files (the host restarts the process).
+            setTimeout(() => process.exit(1), 1500);
+            return;
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
     if (req.method === 'POST' && pathname === '/api/admin/backups/run') {
         const actor = requireSuperAdmin(req, res);
         if (!actor) return;
@@ -6469,6 +6569,7 @@ setTimeout(runOfflineDetectionSweep, 3000);
 setInterval(runOfflineDetectionSweep, 30 * 1000);
 setInterval(() => {
     runAutoSchedulerTick().catch(() => {});
+    maybeRunDailyFirebaseBackup();
     if (backupConfig.schedule === 'manual') return;
     if (!backupConfig.nextRunAt || Date.now() >= Date.parse(backupConfig.nextRunAt)) {
         try {

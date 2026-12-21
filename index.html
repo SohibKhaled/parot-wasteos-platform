@@ -3777,6 +3777,27 @@
                         </div>
                     </div>
 
+                    <!-- Firebase Cloud Backup (daily, off-site) -->
+                    <div id="firebaseBackupCard" class="apple-card p-6 space-y-4 hidden">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h3 class="font-display text-base font-bold text-main">Firebase Cloud Backup (Daily, Off-site)</h3>
+                                <p class="text-xs text-sub" id="firebaseBackupMetaLbl">Loading...</p>
+                            </div>
+                            <button type="button" id="runFirebaseBackupBtn" onclick="runFirebaseBackupNow()" class="px-4 py-2 pill-btn-primary font-bold text-xs">Back Up to Firebase Now</button>
+                        </div>
+                        <div class="overflow-x-auto max-h-56 overflow-y-auto">
+                            <table class="clean-table">
+                                <thead>
+                                    <tr><th>Firebase Backup</th><th>Created At</th><th>Size</th><th>Restore</th></tr>
+                                </thead>
+                                <tbody id="firebaseBackupsListBody">
+                                    <tr><td colspan="4" class="text-center text-dim py-5">Loading...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <!-- Admin Audit Log -->
                     <div class="apple-card overflow-hidden">
                         <div class="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-2">
@@ -8130,6 +8151,9 @@
                 }
             } catch (e) {}
 
+            // 3b. Firebase cloud backups (Super Admin)
+            loadFirebaseBackups();
+
             // 4. Audit Logs
             try {
                 const aRes = await apiFetch('/api/admin/audit-logs?limit=100');
@@ -8424,6 +8448,71 @@
                 showToast(`Saved local backup: ${d.backup.filename}`, 'success');
                 loadSecurityTabData();
             } catch (e) { showToast('Local backup error', 'error'); }
+        }
+
+        async function loadFirebaseBackups() {
+            const card = document.getElementById('firebaseBackupCard');
+            if (!card) return;
+            if (!activeUser?.isSuperAdmin) { card.classList.add('hidden'); return; }
+            card.classList.remove('hidden');
+            const meta = document.getElementById('firebaseBackupMetaLbl');
+            const body = document.getElementById('firebaseBackupsListBody');
+            const btn = document.getElementById('runFirebaseBackupBtn');
+            try {
+                const res = await apiFetch('/api/admin/backups/firebase');
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || 'Failed');
+                if (btn) btn.disabled = !d.configured || d.running;
+                if (!d.configured) {
+                    meta.innerText = 'Not set up yet: add FIREBASE_SERVICE_ACCOUNT and FIREBASE_STORAGE_BUCKET to the server settings, then restart.';
+                    body.innerHTML = '<tr><td colspan="4" class="text-center text-dim py-5">Firebase is not connected.</td></tr>';
+                    return;
+                }
+                const last = d.lastOkAt ? new Date(d.lastOkAt).toLocaleString() : 'None yet';
+                meta.innerText = `Bucket: ${d.bucket} • Every 24 hours • Last backup: ${last}${d.encrypted ? ' • Encrypted' : ''}${d.lastError ? ` • Last error: ${d.lastError}` : ''}${d.listError ? ` • ${d.listError}` : ''}`;
+                const files = d.files || [];
+                body.innerHTML = files.length ? files.map(f => `
+                    <tr>
+                        <td class="font-mono text-xs text-main">${escapeHtml(f.name.split('/').pop())}</td>
+                        <td class="text-xs text-sub">${new Date(f.createdAt).toLocaleString()}</td>
+                        <td class="text-xs text-dim">${(f.sizeBytes / 1024).toFixed(1)} KB</td>
+                        <td><button type="button" data-name="${escapeHtml(f.name)}" onclick="restoreFirebaseBackup(this.dataset.name)" class="text-xs font-bold text-amber-500 hover:underline">Restore</button></td>
+                    </tr>`).join('') : '<tr><td colspan="4" class="text-center text-dim py-5">No Firebase backups yet. The first one runs within a minute of start-up.</td></tr>';
+            } catch (e) {
+                if (meta) meta.innerText = `Could not load Firebase backups: ${e.message}`;
+            }
+        }
+
+        async function runFirebaseBackupNow() {
+            const btn = document.getElementById('runFirebaseBackupBtn');
+            if (btn) btn.disabled = true;
+            showToast('Backing up to Firebase...', 'info');
+            try {
+                const res = await apiFetch('/api/admin/backups/firebase/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || 'Backup failed');
+                showToast(`Saved to Firebase: ${d.backup.files} files (${(d.backup.sizeBytes / 1024).toFixed(1)} KB)`, 'success');
+            } catch (e) {
+                showToast(`Firebase backup failed: ${e.message}`, 'error');
+            }
+            loadFirebaseBackups();
+        }
+
+        async function restoreFirebaseBackup(name) {
+            const label = String(name).split('/').pop();
+            if (!confirm(`Restore everything (all workspaces, bins, users, settings) from ${label}?\n\nToday's data is backed up to Firebase first. The server restarts and everyone signs in again.`)) return;
+            try {
+                const res = await apiFetch('/api/admin/backups/firebase/restore', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name })
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || 'Restore failed');
+                showToast(`Restored ${d.restoredFiles} files. The server is restarting; the page reloads in 20 seconds.`, 'success');
+                setTimeout(() => location.reload(), 20000);
+            } catch (e) {
+                showToast(`Restore failed: ${e.message}`, 'error');
+            }
         }
 
         async function restoreLocalBackup(filename) {
