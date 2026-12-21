@@ -3284,34 +3284,64 @@
                                 <button type="button" onclick="applyWhiteLabel()" class="w-full py-2.5 pill-btn-primary text-xs font-bold">Save All Admin Preferences</button>
                             </div>
 
-                            <!-- Multi-Tenant Compound Provisioning (Super Admin Only) -->
+                            <!-- Multi-Tenant Site Registration (Super Admin Only) -->
                             <div id="adminTenantsCard" class="apple-card p-6 space-y-3 text-xs">
-                                <div class="flex items-center justify-between">
+                                <div class="flex items-center justify-between gap-2">
                                     <div>
-                                        <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">True Data Isolation</span>
-                                        <h3 class="font-display text-base font-bold text-main mt-1">Create Isolated Compound / Tenant</h3>
+                                        <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">Super Admin &bull; True Data &amp; Map Isolation</span>
+                                        <h3 class="font-display text-base font-bold text-main mt-1">Register New Site / Client Workspace</h3>
                                     </div>
                                 </div>
-                                <p class="text-[11px] text-sub">Each tenant maintains completely separate bins, DF703 packet streams, routes, drivers, users, preferences, and audit logs.</p>
+                                <p class="text-[11px] text-sub">Search any place or click on the map to pin a new site (e.g. <strong>Smouha, Alexandria</strong>). Optionally create a dedicated login that sees <strong>only this site &amp; its map area</strong>.</p>
+
+                                <div class="flex gap-2">
+                                    <input id="newTenantPlaceSearch" type="text" placeholder="Search place on map (e.g. Smouha, Alexandria)" onkeydown="if(event.key==='Enter'){event.preventDefault();searchNewTenantPlace();}" class="apple-input flex-1 px-3 py-2 text-xs">
+                                    <button type="button" onclick="searchNewTenantPlace()" class="px-3.5 py-2 pill-btn-soft font-bold text-[#06B6D4] shrink-0"><i class="fa-solid fa-magnifying-glass-location me-1"></i>Find</button>
+                                </div>
+                                <div id="newTenantPickerMap" class="w-full h-52 rounded-2xl overflow-hidden border border-hair z-0"></div>
+                                <div class="text-[10px] text-dim -mt-1"><i class="fa-solid fa-hand-pointer me-1"></i>Click anywhere on the map above to move the site center pin.</div>
+
                                 <form id="createTenantForm" onsubmit="createNewTenantSubmit(event)" class="grid grid-cols-2 gap-2.5">
                                     <div>
-                                        <label for="newTenantName" class="block text-sub font-semibold mb-1">Compound Name</label>
-                                        <input id="newTenantName" type="text" required placeholder="e.g. SODIC East" class="apple-input w-full px-2.5 py-2 text-xs">
+                                        <label for="newTenantName" class="block text-sub font-semibold mb-1">Site Name</label>
+                                        <input id="newTenantName" type="text" required placeholder="e.g. Smouha — Alex" class="apple-input w-full px-2.5 py-2 text-xs">
                                     </div>
                                     <div>
                                         <label for="newTenantCity" class="block text-sub font-semibold mb-1">City / Sector</label>
-                                        <input id="newTenantCity" type="text" required value="New Cairo" class="apple-input w-full px-2.5 py-2 text-xs">
+                                        <input id="newTenantCity" type="text" required value="Alexandria" class="apple-input w-full px-2.5 py-2 text-xs">
                                     </div>
                                     <div>
                                         <label for="newTenantLat" class="block text-sub font-semibold mb-1">Center Lat</label>
-                                        <input id="newTenantLat" type="number" step="0.0001" value="30.1180" required class="apple-input w-full px-2.5 py-2 text-xs font-mono">
+                                        <input id="newTenantLat" type="number" step="0.0001" value="31.2156" required onchange="syncNewTenantPickerFromInputs()" class="apple-input w-full px-2.5 py-2 text-xs font-mono">
                                     </div>
                                     <div>
                                         <label for="newTenantLng" class="block text-sub font-semibold mb-1">Center Lng</label>
-                                        <input id="newTenantLng" type="number" step="0.0001" value="31.6820" required class="apple-input w-full px-2.5 py-2 text-xs font-mono">
+                                        <input id="newTenantLng" type="number" step="0.0001" value="29.9553" required onchange="syncNewTenantPickerFromInputs()" class="apple-input w-full px-2.5 py-2 text-xs font-mono">
                                     </div>
-                                    <button type="submit" class="col-span-2 py-2.5 pill-btn-soft font-bold text-emerald-500">+ Provision New Isolated Tenant</button>
+                                    <div>
+                                        <label for="newTenantMode" class="block text-sub font-semibold mb-1">Site Mode</label>
+                                        <select id="newTenantMode" class="apple-input w-full px-2.5 py-2 text-xs font-semibold">
+                                            <option value="demo">Demo Pilot (Sample Bins)</option>
+                                            <option value="live">Live Hardware Only</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label for="newTenantRadiusKm" class="block text-sub font-semibold mb-1">Map Lock Radius (km)</label>
+                                        <input id="newTenantRadiusKm" type="number" min="0" max="50" step="0.5" value="3" placeholder="0 = unrestricted" class="apple-input w-full px-2.5 py-2 text-xs font-mono">
+                                    </div>
+
+                                    <div class="col-span-2 pt-2 border-t border-hair">
+                                        <div class="text-[11px] font-bold text-main mb-2"><i class="fa-solid fa-user-lock text-emerald-500 me-1"></i>Dedicated Site Login (Optional — Sees ONLY this site)</div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                            <input id="newTenantAdminName" type="text" placeholder="Admin Name (e.g. Smouha Admin)" class="apple-input px-2.5 py-2 text-xs">
+                                            <input id="newTenantAdminEmail" type="email" placeholder="admin@smouha.com" class="apple-input px-2.5 py-2 text-xs">
+                                            <input id="newTenantAdminPassword" type="text" minlength="8" placeholder="Password (min 8 chars)" class="apple-input px-2.5 py-2 text-xs font-mono">
+                                        </div>
+                                    </div>
+
+                                    <button type="submit" id="newTenantSubmitBtn" class="col-span-2 py-2.5 pill-btn-primary font-bold">+ Register Site &amp; Isolated Account</button>
                                 </form>
+                                <div id="newTenantResultBanner" class="hidden soft-well p-3 rounded-xl border border-emerald-500/30 text-[11px] text-main"></div>
                             </div>
                         </div>
                     </div>
@@ -4877,9 +4907,20 @@
 
         function applyTenantMapBounds(mapInst, center, zoom) {
             if (!mapInst || typeof L === 'undefined') return;
-            const c = Array.isArray(center) && center.length >= 2 ? center : [30.0955, 31.6480];
+            const tMeta = TENANTS[currentTenant] || {};
+            const c = Array.isArray(center) && center.length >= 2 ? center : (tMeta.center || [30.0955, 31.6480]);
+            const targetZoom = typeof zoom === 'number' ? Math.max(11, Math.min(18, zoom)) : (tMeta.zoom || 14);
+            const isIsolatedRestricted = Boolean(activeUser && !activeUser.canSwitchTenants && Array.isArray(tMeta.bounds) && tMeta.bounds.length === 2);
+            if (isIsolatedRestricted) {
+                const b = L.latLngBounds(tMeta.bounds).pad(0.08);
+                mapInst.setMaxBounds(b);
+                mapInst.setMinZoom(Math.max(11, targetZoom - 2));
+            } else {
+                mapInst.setMaxBounds(null);
+                mapInst.setMinZoom(3);
+            }
             if (typeof zoom === 'number') {
-                mapInst.setView(c, Math.max(11, Math.min(18, zoom)), { animate: false });
+                mapInst.setView(c, targetZoom, { animate: false });
             }
         }
 
@@ -9342,6 +9383,9 @@
             renderAdminLocMarkers();
             syncMapViewSize(adminLocMap);
             setTimeout(() => syncMapViewSize(adminLocMap), 150);
+            if (typeof initNewTenantPickerMap === 'function') {
+                setTimeout(() => initNewTenantPickerMap(), 120);
+            }
         }
 
         function setAdminMapPickMode(mode, btn) {
@@ -9428,27 +9472,146 @@
             showToast('Saved all admin preferences to database', 'success');
         }
 
+        let newTenantPickerMap = null;
+        let newTenantPickerMarker = null;
+        let newTenantPickerCircle = null;
+
+        function updateNewTenantPickerPin(lat, lng, pan = false) {
+            const latEl = document.getElementById('newTenantLat');
+            const lngEl = document.getElementById('newTenantLng');
+            if (latEl) latEl.value = Number(lat).toFixed(4);
+            if (lngEl) lngEl.value = Number(lng).toFixed(4);
+            const rKm = Math.max(0, Number(document.getElementById('newTenantRadiusKm')?.value || 0));
+            if (newTenantPickerMap && typeof L !== 'undefined') {
+                if (!newTenantPickerMarker) {
+                    newTenantPickerMarker = L.marker([lat, lng], { draggable: true }).addTo(newTenantPickerMap);
+                    newTenantPickerMarker.on('dragend', () => {
+                        const pos = newTenantPickerMarker.getLatLng();
+                        updateNewTenantPickerPin(pos.lat, pos.lng, false);
+                    });
+                } else {
+                    newTenantPickerMarker.setLatLng([lat, lng]);
+                }
+                if (newTenantPickerCircle) {
+                    newTenantPickerCircle.remove();
+                    newTenantPickerCircle = null;
+                }
+                if (rKm > 0) {
+                    newTenantPickerCircle = L.circle([lat, lng], {
+                        radius: rKm * 1000,
+                        color: '#06B6D4',
+                        weight: 1.5,
+                        fillColor: '#06B6D4',
+                        fillOpacity: 0.12
+                    }).addTo(newTenantPickerMap);
+                }
+                if (pan) newTenantPickerMap.setView([lat, lng], 13, { animate: true });
+            }
+        }
+
+        function initNewTenantPickerMap() {
+            const el = document.getElementById('newTenantPickerMap');
+            if (!el || typeof L === 'undefined' || el.offsetParent === null) return;
+            const lat = Number(document.getElementById('newTenantLat')?.value || 31.2156);
+            const lng = Number(document.getElementById('newTenantLng')?.value || 29.9553);
+            if (!newTenantPickerMap) {
+                newTenantPickerMap = createSteadyMap('newTenantPickerMap', [lat, lng], 13);
+                applyMapTiles(newTenantPickerMap, 'auto');
+                newTenantPickerMap.on('click', (e) => {
+                    updateNewTenantPickerPin(e.latlng.lat, e.latlng.lng, false);
+                });
+                document.getElementById('newTenantRadiusKm')?.addEventListener('input', () => {
+                    const la = Number(document.getElementById('newTenantLat')?.value || 31.2156);
+                    const ln = Number(document.getElementById('newTenantLng')?.value || 29.9553);
+                    updateNewTenantPickerPin(la, ln, false);
+                });
+            }
+            updateNewTenantPickerPin(lat, lng, false);
+            syncMapViewSize(newTenantPickerMap);
+            setTimeout(() => syncMapViewSize(newTenantPickerMap), 180);
+        }
+
+        function syncNewTenantPickerFromInputs() {
+            const lat = Number(document.getElementById('newTenantLat')?.value);
+            const lng = Number(document.getElementById('newTenantLng')?.value);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                updateNewTenantPickerPin(lat, lng, true);
+            }
+        }
+
+        async function searchNewTenantPlace() {
+            const q = document.getElementById('newTenantPlaceSearch')?.value?.trim();
+            if (!q) return showToast('Enter a place name to search', 'warning');
+            try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+                if (!res.ok) throw new Error('Search unavailable');
+                const rows = await res.json();
+                if (!Array.isArray(rows) || !rows.length) return showToast(`No place found for "${q}"`, 'warning');
+                const hit = rows[0];
+                const lat = Number(hit.lat);
+                const lng = Number(hit.lon);
+                const nameEl = document.getElementById('newTenantName');
+                const cityEl = document.getElementById('newTenantCity');
+                if (nameEl && !nameEl.value.trim()) nameEl.value = (hit.name || q).slice(0, 48);
+                if (cityEl) cityEl.value = String(hit.display_name || q).split(',').slice(1, 2).join('').trim() || q.slice(0, 32);
+                initNewTenantPickerMap();
+                updateNewTenantPickerPin(lat, lng, true);
+                showToast(`Located: ${(hit.display_name || q).slice(0, 50)}`, 'success');
+            } catch (err) {
+                showToast('Place search failed — you can click directly on the map', 'warning');
+            }
+        }
+
         async function createNewTenantSubmit(e) {
             e.preventDefault();
+            const btn = document.getElementById('newTenantSubmitBtn');
+            const banner = document.getElementById('newTenantResultBanner');
             const shortName = document.getElementById('newTenantName')?.value?.trim();
-            const city = document.getElementById('newTenantCity')?.value?.trim() || 'New Cairo';
-            const lat = Number(document.getElementById('newTenantLat')?.value || 30.118);
-            const lng = Number(document.getElementById('newTenantLng')?.value || 31.682);
+            const city = document.getElementById('newTenantCity')?.value?.trim() || 'Alexandria';
+            const lat = Number(document.getElementById('newTenantLat')?.value || 31.2156);
+            const lng = Number(document.getElementById('newTenantLng')?.value || 29.9553);
+            const hardwareMode = document.getElementById('newTenantMode')?.value || 'demo';
+            const radiusKm = Math.max(0, Number(document.getElementById('newTenantRadiusKm')?.value || 0));
+            const adminName = document.getElementById('newTenantAdminName')?.value?.trim() || '';
+            const adminEmail = document.getElementById('newTenantAdminEmail')?.value?.trim() || '';
+            const adminPassword = document.getElementById('newTenantAdminPassword')?.value || '';
             if (!shortName) return;
+            if (adminEmail && adminPassword.length < 8) {
+                return showToast('Dedicated site user password must be at least 8 characters.', 'warning');
+            }
+            if (btn) { btn.disabled = true; btn.innerText = 'Registering Site...'; }
             try {
                 const res = await apiFetch('/api/admin/tenants', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ shortName, city, lat, lng, color: '#06B6D4', hardwareMode: 'demo_pilot' })
+                    body: JSON.stringify({
+                        shortName, city, lat, lng, zoom: 14, radiusKm,
+                        color: '#06B6D4', hardwareMode,
+                        adminName: adminName || undefined,
+                        adminEmail: adminEmail || undefined,
+                        adminPassword: adminPassword || undefined
+                    })
                 });
                 const d = await res.json();
-                if (!res.ok || !d.tenant) return showToast(d.error || 'Failed to provision tenant', 'error');
+                if (!res.ok || !d.tenant) return showToast(d.error || 'Failed to register site', 'error');
                 TENANTS[d.tenant.id] = d.tenant;
+                refreshTenantSelectors(Object.values(TENANTS), true);
+                if (banner) {
+                    banner.classList.remove('hidden');
+                    banner.innerHTML = d.createdUser
+                        ? `<div class="font-bold text-emerald-500"><i class="fa-solid fa-circle-check me-1"></i>Site "${escapeHtml(d.tenant.shortName)}" Registered!</div>
+                           <div class="mt-1 text-sub">Isolated login created (sees <strong>only this site</strong>):</div>
+                           <div class="mt-1 font-mono text-main">Email: <strong>${escapeHtml(d.createdUser.email)}</strong> &bull; Password: <strong>${escapeHtml(adminPassword)}</strong></div>`
+                        : `<div class="font-bold text-emerald-500"><i class="fa-solid fa-circle-check me-1"></i>Site "${escapeHtml(d.tenant.shortName)}" Registered!</div>
+                           <div class="mt-1 text-sub">Center: ${lat.toFixed(4)}, ${lng.toFixed(4)}${radiusKm > 0 ? ` &bull; Map locked within ${radiusKm} km` : ''}</div>`;
+                }
                 e.currentTarget.reset();
-                showToast(`Provisioned isolated compound: ${d.tenant.shortName}`, 'success');
+                showToast(`Registered isolated site: ${d.tenant.shortName}`, 'success');
                 await loadTenantWorkspace(d.tenant.id);
             } catch (err) {
-                showToast('Tenant provisioning error', 'error');
+                showToast('Site registration error', 'error');
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerText = '+ Register Site & Isolated Account'; }
             }
         }
 

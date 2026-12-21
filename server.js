@@ -4342,7 +4342,8 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
             tenants: list.map(t => ({
                 id: t.id, title: t.title, shortName: t.shortName, sub: t.sub, city: t.city,
-                hardwareMode: t.hardwareMode, color: t.color, sec: t.sec, center: t.center, zoom: t.zoom
+                hardwareMode: t.hardwareMode, color: t.color, sec: t.sec, center: t.center, zoom: t.zoom,
+                bounds: t.bounds || null, radiusKm: Number(t.radiusKm || 0)
             })),
             allowedTenants: user ? getUserAllowedTenants(user) : [],
             canSwitchTenants: user ? Boolean(user.canSwitchTenants) : true
@@ -4352,7 +4353,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/admin/tenants') {
         const actor = requirePermission(req, res, 'users:manage');
         if (!actor) return;
-        if (!actor.canSwitchTenants) {
+        if (!actor.canSwitchTenants && !isSuperAdmin(actor)) {
             return sendJson(res, 403, { error: 'Only Platform Super Admin can provision new isolated tenants.' }, req);
         }
         try {
@@ -4367,6 +4368,31 @@ const server = http.createServer(async (req, res) => {
 
             const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : 30.0444;
             const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : 31.2357;
+            const zoom = Number.isFinite(Number(body.zoom)) ? Math.max(10, Math.min(19, Number(body.zoom))) : 14;
+            const radiusKm = Number.isFinite(Number(body.radiusKm)) ? Math.max(0, Math.min(50, Number(body.radiusKm))) : 0;
+            let bounds = null;
+            if (radiusKm > 0) {
+                const dLat = radiusKm / 111;
+                const dLng = radiusKm / (111 * Math.max(0.2, Math.cos(lat * Math.PI / 180)));
+                bounds = [
+                    [+(lat - dLat).toFixed(5), +(lng - dLng).toFixed(5)],
+                    [+(lat + dLat).toFixed(5), +(lng + dLng).toFixed(5)]
+                ];
+            }
+            const adminEmail = cleanStr(body.adminEmail || '', 120).toLowerCase();
+            const adminPassword = String(body.adminPassword || '');
+            const adminName = cleanStr(body.adminName || `${shortName} Admin`, 80);
+            if (adminEmail) {
+                if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(adminEmail)) {
+                    return sendJson(res, 400, { error: 'Please enter a valid email for the dedicated site user.' }, req);
+                }
+                if (adminPassword.length < 8) {
+                    return sendJson(res, 400, { error: 'Dedicated site user password must be at least 8 characters.' }, req);
+                }
+                if (usersStore.some(u => u.email.toLowerCase() === adminEmail)) {
+                    return sendJson(res, 409, { error: `A user with email "${adminEmail}" already exists.` }, req);
+                }
+            }
             const color = /^#[0-9a-fA-F]{6}$/.test(String(body.color || '')) ? body.color : '#06B6D4';
             const prefix = id.slice(0, 2).toUpperCase();
             const newTenant = {
@@ -4379,7 +4405,9 @@ const server = http.createServer(async (req, res) => {
                 color,
                 sec: '#8B5CF6',
                 center: [lat, lng],
-                zoom: 14,
+                zoom,
+                radiusKm,
+                bounds,
                 anchors: {
                     depot: [+(lat + 0.008).toFixed(4), +(lng - 0.011).toFixed(4), `${shortName} Depot`],
                     landfill: [+(lat - 0.009).toFixed(4), +(lng + 0.013).toFixed(4), `${shortName} Recycling Hub`],
@@ -4402,8 +4430,32 @@ const server = http.createServer(async (req, res) => {
             tenantsStore.push(newTenant);
             ensureTenantState(id);
             saveTenantsAndStates();
-            logAudit({ tenantId: id, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'TENANT_CREATED', target: id, status: 'ALLOWED', ip, details: `Created isolated workspace ${shortName}` });
-            return sendJson(res, 201, { ok: true, tenant: newTenant }, req);
+
+            let createdUser = null;
+            if (adminEmail) {
+                const nowIso = new Date().toISOString();
+                const newUser = {
+                    id: `u-${id}-${Date.now().toString(36)}`,
+                    name: adminName,
+                    email: adminEmail,
+                    passwordHash: hashPassword(adminPassword),
+                    role: 'Admin',
+                    tenantId: id,
+                    canSwitchTenants: false,
+                    status: 'approved',
+                    permissions: [...ALL_PERMISSIONS],
+                    createdAt: nowIso,
+                    approvedAt: nowIso,
+                    approvedBy: actor.email
+                };
+                usersStore.push(newUser);
+                saveUsersStore();
+                createdUser = sanitizeUserPublic(newUser);
+                logAudit({ tenantId: id, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'USER_CREATED_FOR_TENANT', target: adminEmail, status: 'ALLOWED', ip, details: `Dedicated isolated admin for ${shortName}` });
+            }
+
+            logAudit({ tenantId: id, actorId: actor.id, actorEmail: actor.email, actorRole: actor.role, action: 'TENANT_CREATED', target: id, status: 'ALLOWED', ip, details: `Created isolated workspace ${shortName} (${lat}, ${lng}, radius=${radiusKm}km)` });
+            return sendJson(res, 201, { ok: true, tenant: newTenant, createdUser }, req);
         } catch (err) {
             return sendJson(res, 400, { error: err.message }, req);
         }
