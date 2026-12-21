@@ -7412,41 +7412,14 @@
 
                 let latestTelemetry = null;
                 if (pkts.length) {
-                    const mAnchors = getZoneCfg().streets || DEFAULT_ZONE_ANCHORS.madinaty.streets;
-                    // Update each real IMEI seen in packets; auto-add new real devices dynamically
+                    // Update the registered bin of each IMEI seen in packets. A sensor with no bin is not added
+                    // here: it waits under Pending Devices until an admin approves it (it could not be deleted otherwise).
                     const seenImeis = new Set();
                     pkts.forEach(p => {
                         if (!p.imei || seenImeis.has(p.imei)) return;
                         seenImeis.add(p.imei);
                         let target = bins.find(b => b.imei === p.imei);
-                        if (!target) {
-                            const idx = bins.length;
-                            const anchor = mAnchors[idx % mAnchors.length];
-                            target = {
-                                id: idx + 1,
-                                code: `B-LIVE-0${idx + 1}`,
-                                name: `LIVE DF703 • ${anchor[2]}`,
-                                zone: currentTenant,
-                                city: currentTenant,
-                                street: anchor[2],
-                                category: 'Smart Curb Bin 660L (Live Hardware)',
-                                lat: anchor[0] + (idx * 0.0009),
-                                lng: anchor[1] + (idx * 0.0009),
-                                fill: 0,
-                                heightCm: 120,
-                                temp: 24,
-                                angle: 0,
-                                battery: 100,
-                                voltageV: 3.6,
-                                rssi: -65,
-                                lastSeen: 0,
-                                imei: p.imei,
-                                serial: p.imei,
-                                model: 'DF703 4G Live Sensor',
-                                isLive: true
-                            };
-                            bins.push(target);
-                        }
+                        if (!target) return;
                         const latestForImei = pkts.find(x => x.imei === p.imei && (x.reportType === '01' || x.reportType === '02')) || p;
                         const L = latestForImei;
                         // 9999 mm = no ultrasonic echo: keep the last valid fill, flag it instead of showing 0%

@@ -2189,27 +2189,12 @@ function getMergedTenantBins(tenantId) {
     const baseBins = JSON.parse(JSON.stringify(ts.bins || []));
     const pkts = df703Packets.filter(p => (p.tenantId || resolvePacketTenant(p.imei)) === tenantId);
     const seen = new Set();
-    const streets = ts.anchors?.streets || [];
     pkts.forEach(p => {
         if (!p.imei || seen.has(p.imei)) return;
         seen.add(p.imei);
         let b = baseBins.find(x => x.imei === p.imei);
-        if (!b) {
-            const idx = baseBins.length;
-            const anchor = streets[idx % Math.max(1, streets.length)] || tMeta.center;
-            b = {
-                id: idx + 1,
-                code: `B-LIVE-0${idx + 1}`,
-                name: `LIVE DF703 • ${anchor[2] || tMeta.sub}`,
-                street: anchor[2] || tMeta.sub,
-                category: 'Smart Curb Bin 660L (Live Hardware)',
-                lat: (anchor[0] || tMeta.center[0]) + (idx * 0.0008),
-                lng: (anchor[1] || tMeta.center[1]) + (idx * 0.0008),
-                fill: 0, heightCm: 120, temp: 24, angle: 0, battery: 100, voltageV: 3.6, rssi: -65,
-                imei: p.imei, serial: p.imei, model: 'DF703 4G Live Sensor', isLive: true
-            };
-            baseBins.push(b);
-        }
+        // A sensor with no registered bin stays under Pending Devices; a made-up bin here could not be deleted.
+        if (!b) return;
         const latest = pkts.find(x => x.imei === p.imei && (x.reportType === '01' || x.reportType === '02')) || p;
         const noEcho = latest.heightValid === false || latest.heightMm >= NO_ECHO_MIN_MM;
         b.noEcho = (latest.reportType === '01' || latest.reportType === '02') && noEcho;
