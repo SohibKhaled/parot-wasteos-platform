@@ -4450,6 +4450,91 @@ const server = http.createServer(async (req, res) => {
         }, req);
     }
 
+    // Record user action / acknowledgement on an alarm (audit trail + live WS broadcast)
+    if (req.method === 'POST' && pathname === '/api/alarms/action') {
+        const actor = getAuthenticatedUser(req);
+        if (!actor) return sendJson(res, 401, { error: 'Authentication required' }, req);
+        const tenantId = resolveTenantContext(req, res, reqUrl, actor);
+        if (!tenantId) return;
+        const ts = ensureTenantState(tenantId);
+        try {
+            const body = await readJsonBody(req);
+            const allowedActions = ['acknowledged', 'dispatched', 'in_progress', 'resolved', 'false_alarm'];
+            const actionType = allowedActions.includes(String(body.actionType || '')) ? String(body.actionType) : 'acknowledged';
+            const note = cleanStr(body.note || '', 280);
+            const rawType = cleanStr(body.type || 'fire', 32).toLowerCase();
+            const normType = rawType === 'tilt' ? 'fall' : rawType;
+            const binCode = cleanStr(body.binCode || '', 40);
+            const alarmId = cleanStr(body.alarmId || '', 64);
+
+            if (!Array.isArray(ts.alarmsHistory)) ts.alarmsHistory = [];
+            let alarm = alarmId ? ts.alarmsHistory.find(a => a.id === alarmId) : null;
+            if (!alarm && binCode) {
+                alarm = ts.alarmsHistory.find(a => a.binCode === binCode && a.type === normType && a.status === 'open');
+            }
+            const nowIso = new Date().toISOString();
+            if (!alarm) {
+                if (!binCode) return sendJson(res, 400, { error: 'alarmId or binCode is required' }, req);
+                const bin = (ts.bins || []).find(b => b.code === binCode || String(b.id) === String(body.binId || ''));
+                alarm = {
+                    id: `alm_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                    binId: bin ? bin.id : (body.binId || null),
+                    binCode: bin ? bin.code : binCode,
+                    binName: bin ? bin.name : cleanStr(body.binName || binCode, 80),
+                    type: normType,
+                    message: cleanStr(body.message || `${normType} alert`, 180),
+                    status: 'open',
+                    openedAt: nowIso,
+                    resolvedAt: null
+                };
+                ts.alarmsHistory.unshift(alarm);
+            }
+
+            const handler = {
+                id: actor.id,
+                name: actor.name || actor.email,
+                email: actor.email,
+                role: actor.role || 'User'
+            };
+            alarm.actionStatus = actionType;
+            alarm.handledBy = handler;
+            alarm.handledAt = nowIso;
+            alarm.actionNote = note;
+            if (!Array.isArray(alarm.actionHistory)) alarm.actionHistory = [];
+            alarm.actionHistory.unshift({
+                actionType,
+                note,
+                byName: handler.name,
+                byEmail: handler.email,
+                byRole: handler.role,
+                at: nowIso
+            });
+            if (alarm.actionHistory.length > 20) alarm.actionHistory.length = 20;
+            if (actionType === 'resolved' || actionType === 'false_alarm') {
+                alarm.status = 'resolved';
+                alarm.resolvedAt = alarm.resolvedAt || nowIso;
+            }
+            if (ts.alarmsHistory.length > 200) ts.alarmsHistory.length = 200;
+
+            saveTenantsAndStates();
+            wsBroadcast(tenantId, 'alarm_event', { action: 'updated', alarm });
+            logAudit({
+                tenantId,
+                actorId: actor.id,
+                actorEmail: actor.email,
+                actorRole: actor.role,
+                action: 'ALARM_ACTION_TAKEN',
+                target: `${alarm.binCode}:${alarm.type}`,
+                status: 'ALLOWED',
+                ip,
+                details: `${actionType}${note ? ' — ' + note : ''}`
+            });
+            return sendJson(res, 200, { ok: true, alarm }, req);
+        } catch (err) {
+            return sendJson(res, 400, { error: err.message }, req);
+        }
+    }
+
     // Guided Device Onboarding, Category Calibration & Blacklist Management
     if (req.method === 'POST' && pathname === '/api/devices/heartbeat') {
         const actor = requirePermission(req, res, 'devices:write');

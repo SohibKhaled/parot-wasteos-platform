@@ -1181,6 +1181,50 @@
     <div id="toastContainer" aria-live="polite" class="fixed top-20 end-5 z-[9990] flex flex-col gap-2 pointer-events-none w-80 no-print"></div>
     <div id="alarmPopupStack" aria-live="assertive" class="fixed top-4 left-1/2 -translate-x-1/2 z-[9998] flex flex-col gap-2.5 pointer-events-none w-[min(92vw,440px)] no-print"></div>
 
+    <!-- Take Action on Alarm Modal (Attributed to logged-in user) -->
+    <div id="alarmActionModal" class="hidden fixed inset-0 z-[9995] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 no-print">
+        <div class="apple-card w-full max-w-md p-6 space-y-4 shadow-2xl border border-hair">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-[var(--brand)]/15 text-[var(--brand)] text-[10px] font-bold uppercase tracking-wide">Alarm Action &amp; Audit</span>
+                    <h3 id="almActTitle" class="font-display text-lg font-bold text-main mt-1">Take Action on Alarm</h3>
+                    <p id="almActSubtitle" class="text-xs text-sub mt-0.5">--</p>
+                </div>
+                <button type="button" onclick="closeAlarmActionModal()" class="text-dim hover:text-main p-1"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="soft-well p-3 text-xs flex items-center justify-between gap-2">
+                <span class="text-sub"><i class="fa-solid fa-user-check text-emerald-500 me-1.5"></i>Action logged by:</span>
+                <strong id="almActActor" class="text-main truncate">--</strong>
+            </div>
+            <form id="alarmActionForm" onsubmit="submitAlarmAction(event)" class="space-y-3 text-xs">
+                <input type="hidden" id="almActAlarmId">
+                <input type="hidden" id="almActBinId">
+                <input type="hidden" id="almActBinCode">
+                <input type="hidden" id="almActBinName">
+                <input type="hidden" id="almActType">
+                <input type="hidden" id="almActMessage">
+                <div>
+                    <label for="almActStatus" class="block text-sub font-semibold mb-1">Action Taken</label>
+                    <select id="almActStatus" class="apple-input w-full px-3 py-2 text-xs font-semibold">
+                        <option value="acknowledged">Acknowledged — Under Review</option>
+                        <option value="dispatched">Dispatched Crew / Truck</option>
+                        <option value="in_progress">In Progress — On Site</option>
+                        <option value="resolved">Resolved / Fixed</option>
+                        <option value="false_alarm">False Alarm</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="almActNote" class="block text-sub font-semibold mb-1">How was it handled? (Note)</label>
+                    <textarea id="almActNote" rows="3" maxlength="280" placeholder="e.g. Contacted site supervisor, dispatched Truck #101 to inspect and extinguish/empty..." class="apple-input w-full px-3 py-2 text-xs resize-none"></textarea>
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeAlarmActionModal()" class="px-4 py-2 pill-btn-soft font-semibold">Cancel</button>
+                    <button type="submit" id="almActSubmitBtn" class="px-5 py-2 pill-btn-primary font-bold">Save Action</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- ADD NEW SMART BIN / DF703 DEVICE MODAL (ACCESSIBLE FROM ANY TAB) -->
     <div id="addDeviceModal" class="hidden fixed inset-0 z-[10010] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4 no-print">
         <div class="apple-card w-full max-w-xl p-6 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto">
@@ -2023,6 +2067,36 @@
                         </p>
                     </details>
 
+                    <!-- Unified All Alarms List with User Action Tracking -->
+                    <div id="unifiedAlarmsListCard" class="apple-card overflow-hidden">
+                        <div class="px-6 py-4 border-b border-hair flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <h3 class="font-display text-base font-bold text-main">All Active Alarms List</h3>
+                                    <span id="unifiedAlarmsCountBadge" class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[11px] font-bold">0</span>
+                                </div>
+                                <p class="text-xs text-sub">Unified view of every active alarm across all categories with user-attributed handling actions.</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold" id="unifiedAlarmsFilterBar">
+                                <button type="button" onclick="setUnifiedAlarmFilter('all', this)" class="u-alm-flt px-2.5 py-1 rounded-full bg-[var(--brand)] text-white">All</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('fire', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Fire</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('fall', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Tilt</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('full', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Full</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('low_battery', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Battery</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('unhandled', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Unhandled</button>
+                                <button type="button" onclick="setUnifiedAlarmFilter('handled', this)" class="u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main">Handled</button>
+                            </div>
+                        </div>
+                        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+                            <table class="clean-table">
+                                <thead><tr><th>Bin / Sensor</th><th>Type</th><th>Condition / Value</th><th>Status</th><th>Handled By &amp; How</th><th>Action</th></tr></thead>
+                                <tbody id="unifiedAlarmsBody">
+                                    <tr><td colspan="6" class="text-center text-dim py-6">No active alarms right now.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <div id="alertsSummaryGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
 
                     <!-- Automatic Alarm Lifecycle (Open / Auto-Resolved) & Notification Delivery -->
@@ -2036,9 +2110,9 @@
                         </div>
                         <div class="overflow-x-auto max-h-64 overflow-y-auto">
                             <table class="clean-table">
-                                <thead><tr><th>Bin</th><th>Type</th><th>Condition</th><th>Status</th><th>Opened / Resolved</th></tr></thead>
+                                <thead><tr><th>Bin</th><th>Type</th><th>Condition</th><th>Status</th><th>Handled By &amp; How</th><th>Opened / Resolved</th><th>Action</th></tr></thead>
                                 <tbody id="alarmsLifecycleBody">
-                                    <tr><td colspan="5" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>
+                                    <tr><td colspan="7" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -5319,6 +5393,95 @@
             } catch (e) {}
         }
 
+        let unifiedAlarmFilter = 'all';
+        function setUnifiedAlarmFilter(flt, btn) {
+            unifiedAlarmFilter = flt || 'all';
+            document.querySelectorAll('.u-alm-flt').forEach(b => {
+                b.className = 'u-alm-flt px-2.5 py-1 rounded-full soft-well text-sub hover:text-main';
+            });
+            if (btn) btn.className = 'u-alm-flt px-2.5 py-1 rounded-full bg-[var(--brand)] text-white';
+            renderAlertsCenter();
+        }
+
+        function formatActionBadge(actionStatus) {
+            const map = {
+                acknowledged: '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[10px] font-bold">ACKNOWLEDGED</span>',
+                dispatched: '<span class="px-2 py-0.5 rounded-full bg-[#06B6D4]/15 text-[#06B6D4] text-[10px] font-bold">DISPATCHED</span>',
+                in_progress: '<span class="px-2 py-0.5 rounded-full bg-[#8B5CF6]/15 text-[#A78BFA] text-[10px] font-bold">IN PROGRESS</span>',
+                resolved: '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">RESOLVED</span>',
+                false_alarm: '<span class="px-2 py-0.5 rounded-full bg-slate-500/15 text-slate-400 text-[10px] font-bold">FALSE ALARM</span>'
+            };
+            return map[actionStatus] || '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">UNHANDLED</span>';
+        }
+
+        function formatHandledCell(rec) {
+            if (!rec || !rec.handledBy) return '<span class="text-[11px] text-dim">Not handled yet</span>';
+            const when = rec.handledAt ? new Date(rec.handledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+            const who = `${escapeHtml(rec.handledBy.name || rec.handledBy.email)} (${escapeHtml(rec.handledBy.role || 'User')})`;
+            const note = rec.actionNote ? `<div class="text-[10px] text-sub mt-0.5 leading-snug">${escapeHtml(rec.actionNote)}</div>` : '';
+            return `<div class="text-[11px] leading-tight"><div>${formatActionBadge(rec.actionStatus)} <span class="text-dim ms-1">${escapeHtml(when)}</span></div><div class="font-semibold text-main mt-1">${who}</div>${note}</div>`;
+        }
+
+        const _alarmActionPayloads = new Map();
+        function openAlarmActionModalByKey(key) {
+            const p = _alarmActionPayloads.get(key);
+            if (!p) return;
+            document.getElementById('almActAlarmId').value = p.alarmId || '';
+            document.getElementById('almActBinId').value = p.binId ?? '';
+            document.getElementById('almActBinCode').value = p.binCode || '';
+            document.getElementById('almActBinName').value = p.binName || '';
+            document.getElementById('almActType').value = p.type || 'fire';
+            document.getElementById('almActMessage').value = p.message || '';
+            document.getElementById('almActStatus').value = p.actionStatus || 'acknowledged';
+            document.getElementById('almActNote').value = p.actionNote || '';
+            document.getElementById('almActTitle').innerText = `Action: ${p.binCode || 'Bin'} • ${String(p.type || '').toUpperCase()}`;
+            document.getElementById('almActSubtitle').innerText = p.message || '';
+            document.getElementById('almActActor').innerText = activeUser
+                ? `${activeUser.name || activeUser.email} (${activeUser.role || 'User'})`
+                : 'Current User';
+            document.getElementById('alarmActionModal')?.classList.remove('hidden');
+        }
+        function closeAlarmActionModal() {
+            document.getElementById('alarmActionModal')?.classList.add('hidden');
+        }
+
+        async function submitAlarmAction(e) {
+            e.preventDefault();
+            const btn = document.getElementById('almActSubmitBtn');
+            if (btn) { btn.disabled = true; btn.innerText = 'Saving...'; }
+            try {
+                const payload = {
+                    alarmId: document.getElementById('almActAlarmId').value || undefined,
+                    binId: document.getElementById('almActBinId').value || undefined,
+                    binCode: document.getElementById('almActBinCode').value || undefined,
+                    binName: document.getElementById('almActBinName').value || undefined,
+                    type: document.getElementById('almActType').value || 'fire',
+                    message: document.getElementById('almActMessage').value || '',
+                    actionType: document.getElementById('almActStatus').value || 'acknowledged',
+                    note: document.getElementById('almActNote').value || ''
+                };
+                const res = await apiFetch('/api/alarms/action', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error || 'Failed to save action');
+                if (d.alarm) {
+                    const idx = alarmsHistory.findIndex(a => a.id === d.alarm.id);
+                    if (idx >= 0) alarmsHistory[idx] = d.alarm;
+                    else alarmsHistory.unshift(d.alarm);
+                }
+                closeAlarmActionModal();
+                renderAlertsCenter();
+                showToast(`Action saved by ${activeUser?.name || activeUser?.email || 'User'}`, 'success');
+            } catch (err) {
+                showToast(err.message || 'Could not save action', 'error');
+            } finally {
+                if (btn) { btn.disabled = false; btn.innerText = 'Save Action'; }
+            }
+        }
+
         function renderAlertsCenter() {
             const s = getScopedBins();
             const fires = s.filter(isBinFire);
@@ -5329,6 +5492,77 @@
             document.getElementById('alertRuleFireLbl').innerText = `${settings.fireTemp}°C`;
             document.getElementById('alertRuleFullLbl').innerText = `${settings.fullThreshold}%`;
             document.getElementById('alertRuleTiltLbl').innerText = `${settings.tiltDeg}°`;
+
+            // Build Unified Active Alarms List (every active condition merged with its latest user action)
+            _alarmActionPayloads.clear();
+            const unifiedRows = [];
+            const addRow = (b, type, label, val, badgeCls, iconCls) => {
+                const normType = type === 'tilt' ? 'fall' : type;
+                const rec = alarmsHistory.find(a => a.binCode === b.code && a.type === normType && a.status === 'open')
+                    || alarmsHistory.find(a => a.binCode === b.code && a.type === normType && a.handledBy);
+                unifiedRows.push({
+                    key: `u_${b.id}_${normType}`,
+                    alarmId: rec?.id || '',
+                    binId: b.id,
+                    binCode: b.code,
+                    binName: b.name,
+                    type: normType,
+                    typeLabel: label,
+                    message: `${label} (${val})`,
+                    val,
+                    badgeCls,
+                    iconCls,
+                    rec
+                });
+            };
+            fires.forEach(b => addRow(b, 'fire', 'Fire / High Heat', `${b.temp}°C`, 'bg-rose-500/15 text-rose-500', 'fa-solid fa-fire'));
+            tilts.forEach(b => addRow(b, 'fall', 'Tilted', `${b.angle}°`, 'bg-[#8B5CF6]/15 text-[#A78BFA]', 'fa-solid fa-person-falling-burst'));
+            fulls.forEach(b => addRow(b, 'full', 'Full / Pickup', `${b.fill}%`, 'bg-amber-500/15 text-amber-500', 'fa-solid fa-fill-drip'));
+            batts.forEach(b => addRow(b, 'low_battery', 'Low Battery', batteryText(b), 'bg-[#06B6D4]/15 text-[#06B6D4]', 'fa-solid fa-battery-quarter'));
+
+            const countBadge = document.getElementById('unifiedAlarmsCountBadge');
+            if (countBadge) countBadge.innerText = unifiedRows.length;
+
+            const filteredRows = unifiedRows.filter(r => {
+                if (unifiedAlarmFilter === 'all') return true;
+                if (unifiedAlarmFilter === 'unhandled') return !r.rec?.handledBy;
+                if (unifiedAlarmFilter === 'handled') return Boolean(r.rec?.handledBy);
+                return r.type === unifiedAlarmFilter;
+            });
+
+            const uBody = document.getElementById('unifiedAlarmsBody');
+            if (uBody) {
+                uBody.innerHTML = filteredRows.length ? filteredRows.map(r => {
+                    _alarmActionPayloads.set(r.key, {
+                        alarmId: r.alarmId,
+                        binId: r.binId,
+                        binCode: r.binCode,
+                        binName: r.binName,
+                        type: r.type,
+                        message: r.message,
+                        actionStatus: r.rec?.actionStatus || 'acknowledged',
+                        actionNote: r.rec?.actionNote || ''
+                    });
+                    return `<tr>
+                        <td>
+                            <button type="button" onclick="inspectBinById(${r.binId})" class="text-start hover:underline">
+                                <div class="font-bold text-main text-xs">${escapeHtml(r.binName || r.binCode)}</div>
+                                <div class="text-[10px] text-dim font-mono">${escapeHtml(r.binCode)}</div>
+                            </button>
+                        </td>
+                        <td><span class="px-2 py-0.5 rounded-full ${r.badgeCls} text-[10px] font-bold inline-flex items-center gap-1"><i class="${r.iconCls}"></i>${escapeHtml(r.typeLabel)}</span></td>
+                        <td class="text-xs font-bold text-main">${escapeHtml(r.val)}</td>
+                        <td>${r.rec?.handledBy ? formatActionBadge(r.rec.actionStatus) : '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">OPEN</span>'}</td>
+                        <td>${formatHandledCell(r.rec)}</td>
+                        <td>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="openAlarmActionModalByKey('${r.key}')" class="px-3 py-1.5 pill-btn-primary text-[11px] font-bold shrink-0">${r.rec?.handledBy ? 'Update Action' : 'Take Action'}</button>
+                                <button type="button" onclick="inspectBinById(${r.binId})" class="px-2.5 py-1.5 pill-btn-soft text-[11px] font-semibold shrink-0" title="Show on Map"><i class="fa-solid fa-location-dot"></i></button>
+                            </div>
+                        </td>
+                    </tr>`;
+                }).join('') : '<tr><td colspan="6" class="text-center text-dim py-6">No matching active alarms right now.</td></tr>';
+            }
 
             const makeGroup = (title, desc, badgeCls, iconCls, items, formatVal) => `
                 <div class="apple-card p-6 space-y-4 scroll-reveal-card">
@@ -5359,15 +5593,30 @@
 
             const lcBody = document.getElementById('alarmsLifecycleBody');
             if (lcBody) {
-                lcBody.innerHTML = alarmsHistory.length ? alarmsHistory.slice(0, 25).map(a => `<tr>
-                    <td class="font-bold text-main">${escapeHtml(a.binCode || a.binName)}</td>
-                    <td class="uppercase font-mono text-[11px] font-bold">${escapeHtml(a.type)}</td>
-                    <td class="text-xs text-sub">${escapeHtml(a.message)}</td>
-                    <td>${a.status === 'open'
-                        ? '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">OPEN</span>'
-                        : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">AUTO-RESOLVED</span>'}</td>
-                    <td class="text-[11px] text-dim">${new Date(a.openedAt).toLocaleTimeString()}${a.resolvedAt ? ' → ' + new Date(a.resolvedAt).toLocaleTimeString() : ''}</td>
-                </tr>`).join('') : '<tr><td colspan="5" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>';
+                lcBody.innerHTML = alarmsHistory.length ? alarmsHistory.slice(0, 25).map((a, i) => {
+                    const lcKey = `lc_${i}_${a.id || a.binCode}`;
+                    _alarmActionPayloads.set(lcKey, {
+                        alarmId: a.id || '',
+                        binId: a.binId ?? '',
+                        binCode: a.binCode || '',
+                        binName: a.binName || a.binCode || '',
+                        type: a.type || 'fire',
+                        message: a.message || '',
+                        actionStatus: a.actionStatus || 'acknowledged',
+                        actionNote: a.actionNote || ''
+                    });
+                    return `<tr>
+                        <td class="font-bold text-main">${escapeHtml(a.binCode || a.binName)}</td>
+                        <td class="uppercase font-mono text-[11px] font-bold">${escapeHtml(a.type)}</td>
+                        <td class="text-xs text-sub">${escapeHtml(a.message)}</td>
+                        <td>${a.status === 'open'
+                            ? '<span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">OPEN</span>'
+                            : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 text-[10px] font-bold">AUTO-RESOLVED</span>'}</td>
+                        <td>${formatHandledCell(a)}</td>
+                        <td class="text-[11px] text-dim">${new Date(a.openedAt).toLocaleTimeString()}${a.resolvedAt ? ' → ' + new Date(a.resolvedAt).toLocaleTimeString() : ''}</td>
+                        <td><button type="button" onclick="openAlarmActionModalByKey('${lcKey}')" class="px-2.5 py-1 pill-btn-soft text-[11px] font-bold">${a.handledBy ? 'Update' : 'Action'}</button></td>
+                    </tr>`;
+                }).join('') : '<tr><td colspan="7" class="text-center text-dim py-5">No alarm transitions recorded yet.</td></tr>';
             }
         }
 
