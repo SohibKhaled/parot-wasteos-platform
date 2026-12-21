@@ -1716,7 +1716,7 @@ function firebaseBackupRoots() {
 }
 
 async function runFirebaseBackup(label = 'daily', actor = 'scheduler') {
-    if (!firebaseBackup.isConfigured()) throw new Error('Firebase backup is not set up (FIREBASE_SERVICE_ACCOUNT and FIREBASE_STORAGE_BUCKET)');
+    if (!firebaseBackup.isConfigured()) throw new Error('Firebase backup is not set up (FIREBASE_SERVICE_ACCOUNT)');
     if (firebaseBackupRunning) throw new Error('A Firebase backup is already running');
     firebaseBackupRunning = true;
     backupConfig.firebaseLastAttemptAt = new Date().toISOString();
@@ -1732,7 +1732,7 @@ async function runFirebaseBackup(label = 'daily', actor = 'scheduler') {
     } catch (err) {
         backupConfig.firebaseLastError = err.message;
         saveBackupConfig();
-        logAudit({ actorEmail: actor, actorRole: 'System', action: 'FIREBASE_BACKUP_FAILED', target: firebaseBackup.bucketName() || '-', status: 'DENIED', ip: '127.0.0.1', details: err.message });
+        logAudit({ actorEmail: actor, actorRole: 'System', action: 'FIREBASE_BACKUP_FAILED', target: firebaseBackup.targetLabel() || '-', status: 'DENIED', ip: '127.0.0.1', details: err.message });
         throw err;
     } finally {
         firebaseBackupRunning = false;
@@ -5586,7 +5586,7 @@ const server = http.createServer(async (req, res) => {
         if (!actor) return;
         const status = {
             configured: firebaseBackup.isConfigured(),
-            bucket: firebaseBackup.bucketName(),
+            bucket: firebaseBackup.targetLabel(),
             running: firebaseBackupRunning,
             lastOkAt: backupConfig.firebaseLastOkAt || null,
             lastName: backupConfig.firebaseLastName || null,

@@ -8464,12 +8464,12 @@
                 if (!res.ok) throw new Error(d.error || 'Failed');
                 if (btn) btn.disabled = !d.configured || d.running;
                 if (!d.configured) {
-                    meta.innerText = 'Not set up yet: add FIREBASE_SERVICE_ACCOUNT and FIREBASE_STORAGE_BUCKET to the server settings, then restart.';
+                    meta.innerText = 'Not set up yet: add FIREBASE_SERVICE_ACCOUNT to the server settings, then restart.';
                     body.innerHTML = '<tr><td colspan="4" class="text-center text-dim py-5">Firebase is not connected.</td></tr>';
                     return;
                 }
                 const last = d.lastOkAt ? new Date(d.lastOkAt).toLocaleString() : 'None yet';
-                meta.innerText = `Bucket: ${d.bucket} • Every 24 hours • Last backup: ${last}${d.encrypted ? ' • Encrypted' : ''}${d.lastError ? ` • Last error: ${d.lastError}` : ''}${d.listError ? ` • ${d.listError}` : ''}`;
+                meta.innerText = `${d.bucket} • Every 24 hours • Last backup: ${last}${d.encrypted ? ' • Encrypted' : ''}${d.lastError ? ` • Last error: ${d.lastError}` : ''}${d.listError ? ` • ${d.listError}` : ''}`;
                 const files = d.files || [];
                 body.innerHTML = files.length ? files.map(f => `
                     <tr>

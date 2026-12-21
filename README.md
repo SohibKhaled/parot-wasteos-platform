@@ -88,18 +88,24 @@ tenant), so it can be re-approved in one click.
 ## Daily off-site backup to Firebase
 
 Once a day the server uploads a full copy of the data folder (workspaces, bins, users, settings, sensor packets,
-audit log, WhatsApp session) to a Firebase Cloud Storage bucket, and deletes copies older than 30 days (the 3 newest
-are always kept). Super Admins see the list under **OWASP, Users & Backups → Firebase Cloud Backup**, can back up now,
-and can restore any copy (the current data is backed up first, then the server restarts to load the restored files).
-If the server starts with an empty data folder (a fresh deploy with no volume), `npm start` restores the newest backup
-before the server starts.
+audit log, WhatsApp session) to Firebase, and deletes copies older than 30 days (the 3 newest are always kept).
+Super Admins see the list under **OWASP, Users & Backups → Firebase Cloud Backup**, can back up now, and can restore
+any copy (the current data is backed up first, then the server restarts to load the restored files). If the server
+starts with an empty data folder (a fresh deploy with no volume), `npm start` restores the newest backup first.
+
+By default backups go to **Cloud Firestore**, which works on the free Spark plan: each backup is split into 900 KB
+pieces in the collection `parot-backups` and checked with SHA-256 when it is read back. Set
+`FIREBASE_BACKUP_TARGET=storage` to use a Cloud Storage bucket instead (needs the Blaze plan).
 
 | Variable | Value |
 |---|---|
 | `FIREBASE_SERVICE_ACCOUNT` | The service account key JSON (Firebase console → Project settings → Service accounts → Generate new private key), pasted as is or base64 |
-| `FIREBASE_STORAGE_BUCKET` | The bucket name, e.g. `my-project.firebasestorage.app` (without `gs://`) |
+| `FIREBASE_BACKUP_TARGET` | Optional: `firestore` (default) or `storage` |
+| `FIREBASE_STORAGE_BUCKET` | Storage only: the bucket name, e.g. `my-project.firebasestorage.app` (without `gs://`) |
+| `FIREBASE_FIRESTORE_DATABASE` | Firestore only, optional: database id, default `(default)` |
 | `BACKUP_ENCRYPTION_KEY` | Optional. Encrypts backups (AES-256-GCM). Keep it safe: without it a backup cannot be restored |
 | `FIREBASE_BACKUP_RETENTION_DAYS` | Optional, default 30 (`0` keeps everything) |
-| `FIREBASE_BACKUP_PREFIX` | Optional folder in the bucket, default `parot-backups` |
+| `FIREBASE_BACKUP_PREFIX` | Optional collection / folder name, default `parot-backups` |
 
-The code is in `firebase-backup.js` (no extra packages). Keep the service account key out of Git.
+The code is in `firebase-backup.js` (no extra packages). Keep the service account key out of Git. To move the backups
+to the client's own Firebase project later, replace `FIREBASE_SERVICE_ACCOUNT` with a key from their project.
